@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Rạp Nhà</string>
+    <!-- Khi build bằng GitHub Actions, workflow sẽ tự điền đúng link GitHub Pages của bạn -->
+    <string name="target_url">https://YOUR_GITHUB_USERNAME.github.io/rap-nha/</string>
+</resources>
