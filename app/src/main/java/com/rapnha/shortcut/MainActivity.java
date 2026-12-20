@@ -1,7 +1,6 @@
 package com.rapnha.shortcut;
 
 import android.app.Activity;
-import android.content.ActivityNotFoundException;
 import android.content.Intent;
 import android.net.Uri;
 import android.os.Bundle;
@@ -27,13 +26,12 @@ public class MainActivity extends Activity {
             try {
                 Intent intent = new Intent(Intent.ACTION_VIEW, uri);
                 intent.setPackage(pkg);
-                intent.addCategory(Intent.CATEGORY_BROWSABLE);
-                intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-                startActivity(intent);
-                launched = true;
-                break;
-            } catch (ActivityNotFoundException ignored) {
-                // Thử gói Cốc Cốc tiếp theo nếu chưa cài bản này
+                intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP);
+                if (intent.resolveActivity(getPackageManager()) != null) {
+                    startActivity(intent);
+                    launched = true;
+                    break;
+                }
             } catch (Exception ignored) {
             }
         }
@@ -41,14 +39,17 @@ public class MainActivity extends Activity {
         if (!launched) {
             try {
                 Intent fallback = new Intent(Intent.ACTION_VIEW, uri);
-                fallback.addCategory(Intent.CATEGORY_BROWSABLE);
-                fallback.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                fallback.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP);
                 startActivity(fallback);
+                launched = true;
             } catch (Exception e) {
-                Toast.makeText(this, "Không tìm thấy trình duyệt để mở Rạp Nhà", Toast.LENGTH_LONG).show();
+                Toast.makeText(this, "Lỗi mở link: " + e.getMessage(), Toast.LENGTH_LONG).show();
             }
         }
 
-        finish();
+        if (launched) {
+            overridePendingTransition(0, 0);
+            finish();
+        }
     }
 }
