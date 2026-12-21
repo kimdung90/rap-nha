@@ -1,9 +1,11 @@
-<!DOCTYPE html>
+html_content = r'''<!DOCTYPE html>
 <html lang="vi">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Rạp Nhà — Thư Viện Phim Cá Nhân</title>
+  <!-- Hỗ trợ phát trực tiếp link .m3u8 (HLS) -->
+  <script src="https://cdn.jsdelivr.net/npm/hls.js@1.5.17/dist/hls.min.js" defer></script>
   <style>
     :root {
       --bg: #141414;
@@ -21,7 +23,7 @@
       --radius: 12px;
       --radius-sm: 8px;
       --focus-ring: 4px solid #ffffff;
-      --focus-glow: 0 0 0 8px rgba(229, 9, 20, 0.8), 0 16px 40px rgba(0, 0, 0, 0.85);
+      --focus-glow: 0 0 0 8px rgba(229, 9, 20, 0.85), 0 16px 40px rgba(0, 0, 0, 0.9);
       --font: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
     }
 
@@ -48,7 +50,13 @@
       line-height: 1.45;
     }
 
-    /* TV-grade focus style for Mi Box D-pad */
+    /* Chế độ TV (ẩn con trỏ chuột khi dùng D-pad / Mi Box) */
+    body.tv-mode,
+    body.tv-mode * {
+      cursor: none !important;
+    }
+
+    /* Highlight rõ ràng cho D-pad Mi Box (không chỉ phụ thuộc :focus-visible) */
     :focus-visible,
     .is-tv-focus {
       outline: var(--focus-ring) !important;
@@ -305,6 +313,12 @@
       border: 1px solid rgba(70, 211, 105, 0.45);
     }
 
+    .hero-pill.embed {
+      background: rgba(59, 130, 246, 0.25);
+      color: #93c5fd;
+      border: 1px solid rgba(59, 130, 246, 0.5);
+    }
+
     .hero-buttons {
       display: flex;
       align-items: center;
@@ -492,6 +506,11 @@
       border: 1px solid rgba(255, 255, 255, 0.18);
     }
 
+    .badge-status.direct {
+      background: rgba(37, 99, 235, 0.85);
+      border-color: rgba(147, 197, 253, 0.5);
+    }
+
     .card-poster-play {
       align-self: flex-start;
       background: rgba(255, 255, 255, 0.92);
@@ -644,8 +663,7 @@
       position: fixed;
       inset: 0;
       z-index: 100;
-      background: rgba(0, 0, 0, 0.82);
-      backdrop-filter: blur(6px);
+      background: rgba(0, 0, 0, 0.88);
       display: none;
       align-items: center;
       justify-content: center;
@@ -659,13 +677,54 @@
 
     .modal {
       width: 100%;
-      max-width: 580px;
+      max-width: 600px;
       background: #1b1b1b;
-      border: 1px solid rgba(255, 255, 255, 0.14);
+      border: 1px solid rgba(255, 255, 255, 0.16);
       border-radius: 16px;
       box-shadow: 0 24px 70px rgba(0, 0, 0, 0.85);
       overflow: hidden;
+      max-height: 92vh;
+      display: flex;
+      flex-direction: column;
       animation: modalIn 0.18s ease-out;
+    }
+
+    /* Modal trình phát video toàn màn hình */
+    .modal.player-modal {
+      max-width: 1120px;
+      width: 96vw;
+      height: 88vh;
+      max-height: 88vh;
+      background: #0b0b0b;
+    }
+
+    .player-stage {
+      flex: 1;
+      background: #000;
+      position: relative;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      overflow: hidden;
+    }
+
+    .player-stage video,
+    .player-stage iframe {
+      width: 100%;
+      height: 100%;
+      border: 0;
+      background: #000;
+    }
+
+    .player-footer {
+      padding: 12px 20px;
+      background: #141414;
+      border-top: 1px solid var(--border);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      flex-wrap: wrap;
     }
 
     @keyframes modalIn {
@@ -680,13 +739,14 @@
     }
 
     .modal-header {
-      padding: 20px 24px;
+      padding: 18px 22px;
       background: #151515;
       border-bottom: 1px solid var(--border);
       display: flex;
       align-items: center;
       justify-content: space-between;
       gap: 12px;
+      flex-shrink: 0;
     }
 
     .modal-title {
@@ -695,20 +755,22 @@
     }
 
     .modal-close {
-      background: rgba(255, 255, 255, 0.12);
+      background: rgba(255, 255, 255, 0.14);
       color: #fff;
-      width: 38px;
-      height: 38px;
+      width: 40px;
+      height: 40px;
       border-radius: 50%;
       font-size: 20px;
       line-height: 1;
+      flex-shrink: 0;
     }
 
     .modal-body {
-      padding: 22px 24px;
+      padding: 20px 22px;
       display: flex;
       flex-direction: column;
-      gap: 16px;
+      gap: 15px;
+      overflow-y: auto;
     }
 
     .form-group {
@@ -757,14 +819,31 @@
       font-size: 13px;
     }
 
+    .checkbox-row {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      background: rgba(255, 255, 255, 0.05);
+      padding: 10px 12px;
+      border-radius: 8px;
+      border: 1px solid rgba(255, 255, 255, 0.1);
+    }
+
+    .checkbox-row input[type="checkbox"] {
+      width: 20px;
+      height: 20px;
+      accent-color: var(--accent);
+    }
+
     .modal-footer {
-      padding: 16px 24px 22px;
+      padding: 14px 22px 18px;
       display: flex;
       align-items: center;
       justify-content: flex-end;
       gap: 12px;
       flex-wrap: wrap;
       border-top: 1px solid rgba(255, 255, 255, 0.08);
+      flex-shrink: 0;
     }
 
     .settings-box {
@@ -802,7 +881,7 @@
       bottom: 24px;
       left: 50%;
       transform: translateX(-50%);
-      z-index: 200;
+      z-index: 250;
       display: flex;
       flex-direction: column;
       gap: 8px;
@@ -838,43 +917,17 @@
       }
     }
 
-    /* Responsive adjustments */
     @media (max-width: 720px) {
-      .topbar {
-        padding: 12px 16px;
-      }
-      .search-input {
-        width: 170px;
-      }
-      .search-input:focus {
-        width: 190px;
-      }
-      .hero {
-        margin: 0 16px 20px;
-        min-height: 240px;
-      }
-      .hero-content {
-        padding: 22px 20px;
-      }
-      .toolbar,
-      .section-header,
-      .grid {
-        padding-left: 16px;
-        padding-right: 16px;
-      }
-      .grid {
-        grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
-        gap: 14px;
-      }
-      .form-row {
-        grid-template-columns: 1fr;
-      }
-      .card-actions {
-        grid-template-columns: 1fr auto;
-      }
-      .card-actions .btn-icon {
-        display: none;
-      }
+      .topbar { padding: 12px 16px; }
+      .search-input { width: 170px; }
+      .search-input:focus { width: 190px; }
+      .hero { margin: 0 16px 20px; min-height: 240px; }
+      .hero-content { padding: 22px 20px; }
+      .toolbar, .section-header, .grid { padding-left: 16px; padding-right: 16px; }
+      .grid { grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 14px; }
+      .form-row { grid-template-columns: 1fr; }
+      .card-actions { grid-template-columns: 1fr auto; }
+      .card-actions .btn-icon { display: none; }
     }
   </style>
 </head>
@@ -916,6 +969,7 @@
       <h1 class="hero-title" id="heroTitle">Rạp Nhà</h1>
       <div class="hero-meta">
         <span class="hero-pill ep" id="heroEpisode">Tập 1</span>
+        <span class="hero-pill embed" id="heroModeBadge" style="display:none;">▶ Phát trực tiếp</span>
         <span id="heroNote" style="color: #d4d4d4;"></span>
       </div>
       <div class="hero-buttons">
@@ -963,6 +1017,24 @@
     </div>
   </main>
 
+  <!-- BUILT-IN VIDEO / IFRAME PLAYER MODAL -->
+  <div id="playerModal" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="playerModalTitle">
+    <div class="modal player-modal">
+      <div class="modal-header">
+        <h3 class="modal-title" id="playerModalTitle">Đang phát...</h3>
+        <button id="playerModalClose" class="modal-close" type="button" aria-label="Đóng trình phát">✕</button>
+      </div>
+      <div id="playerStage" class="player-stage"></div>
+      <div class="player-footer">
+        <span id="playerHint" class="form-hint" style="font-size:13px;">Bấm <strong>Back</strong> hoặc nút ✕ để quay lại danh sách phim.</span>
+        <div style="display:flex; gap:10px; flex-wrap:wrap;">
+          <button id="playerPlusBtn" class="btn btn-primary" type="button">＋1 tập</button>
+          <a id="playerOpenExternal" class="btn btn-secondary" href="#" target="_self" rel="noopener noreferrer">Mở link gốc</a>
+        </div>
+      </div>
+    </div>
+  </div>
+
   <!-- ADD / EDIT MODAL -->
   <div id="movieModal" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="movieModalTitle">
     <div class="modal">
@@ -970,29 +1042,35 @@
         <h3 class="modal-title" id="movieModalTitle">Thêm phim mới</h3>
         <button id="movieModalClose" class="modal-close" type="button" aria-label="Đóng">✕</button>
       </div>
-      <form id="movieForm">
+      <form id="movieForm" novalidate>
         <div class="modal-body">
           <input type="hidden" id="fieldId" />
 
           <div class="form-group">
             <label class="form-label" for="fieldTitle">Tên phim *</label>
-            <input id="fieldTitle" class="form-input" type="text" required placeholder="Ví dụ: Khánh Dư Niên 2" />
+            <input id="fieldTitle" class="form-input" type="text" placeholder="Ví dụ: Khánh Dư Niên 2" />
           </div>
 
           <div class="form-group">
-            <label class="form-label" for="fieldUrl">Link web phim *</label>
-            <input id="fieldUrl" class="form-input" type="url" required placeholder="https://..." />
+            <label class="form-label" for="fieldUrl">Link phim (.mp4, .m3u8, YouTube hoặc web gốc) *</label>
+            <input id="fieldUrl" class="form-input" type="text" inputmode="url" placeholder="https://... (mp4 / m3u8 / youtube.com / link web)" />
+            <span class="form-hint">Link <code>.mp4</code>, <code>.m3u8</code> hoặc YouTube sẽ tự động phát trực tiếp ngay trong Rạp Nhà.</span>
           </div>
+
+          <label class="checkbox-row" for="fieldForceEmbed">
+            <input id="fieldForceEmbed" type="checkbox" />
+            <span class="form-label" style="font-weight:600; font-size:13px;">Thử nhúng trực tiếp bằng khung iframe (chỉ hoạt động nếu web gốc cho phép)</span>
+          </label>
 
           <div class="form-group">
             <label class="form-label" for="fieldPoster">Link ảnh poster (tuỳ chọn)</label>
-            <input id="fieldPoster" class="form-input" type="url" placeholder="https://.../poster.jpg (bỏ trống sẽ dùng nền tự tạo)" />
+            <input id="fieldPoster" class="form-input" type="text" inputmode="url" placeholder="https://.../poster.jpg (bỏ trống sẽ dùng nền tự tạo)" />
           </div>
 
           <div class="form-row">
             <div class="form-group">
               <label class="form-label" for="fieldEpisode">Tập đang xem</label>
-              <input id="fieldEpisode" class="form-input" type="number" min="0" step="1" value="1" required />
+              <input id="fieldEpisode" class="form-input" type="number" min="0" step="1" value="1" />
             </div>
             <div class="form-group">
               <label class="form-label" for="fieldTotal">Tổng số tập (0 = không rõ)</label>
@@ -1040,7 +1118,7 @@
       <div class="modal-body">
         <div class="settings-box">
           <div class="settings-box-text">
-            <strong>Cách mở link phim</strong>
+            <strong>Cách mở link web thường</strong>
             <span id="openModeDesc">Hiện tại: Mở cùng tab (bấm Back trên remote để quay lại Rạp Nhà).</span>
           </div>
           <button id="btnToggleOpenMode" class="btn btn-secondary" type="button">Đổi chế độ</button>
@@ -1076,13 +1154,9 @@
   <script>
     /* =====================================================================
        1) DANH SÁCH PHIM MẶC ĐỊNH — CHỈ CẦN SỬA MẢNG NÀY KHI CẬP NHẬT PHIM
-       - id: mã ngắn không dấu, không trùng nhau
-       - title: tên phim hiển thị
-       - url: link trang web phim muốn mở khi bấm "Xem"
-       - poster: link ảnh poster (bỏ trống "" sẽ tự tạo poster nền tối đẹp)
-       - episode: tập đang xem (số nguyên)
-       - totalEpisodes: tổng số tập (0 nếu phim đang ra / phim lẻ)
-       - note: ghi chú ngắn (tuỳ chọn)
+       - Hỗ trợ link .mp4, .m3u8 (HLS), YouTube (tự phát trực tiếp trong Rạp Nhà)
+       - hoặc link web phim thông thường (mở cùng tab để tránh bị chặn)
+       - forceEmbed: true (tuỳ chọn) nếu muốn thử nhúng iframe link web gốc
     ===================================================================== */
     const DEFAULT_MOVIES = [
       {
@@ -1153,10 +1227,12 @@
       query: "",
       selectedId: null,
       pendingDeleteId: null,
-      openInNewTab: false
+      openInNewTab: false,
+      playingId: null
     };
 
     let lastFocusedBeforeModal = null;
+    let activeHls = null;
 
     function safeGetStorage(key) {
       try {
@@ -1175,17 +1251,22 @@
       }
     }
 
-    function cloneDefaults() {
-      return DEFAULT_MOVIES.map((m, idx) => ({
-        id: String(m.id || "movie-" + idx),
+    function normalizeMovie(m, idx) {
+      return {
+        id: String(m.id || "movie-" + idx + "-" + Date.now()),
         title: String(m.title || "Chưa đặt tên"),
         url: sanitizeUrl(m.url || ""),
         poster: sanitizeUrl(m.poster || ""),
         episode: Math.max(0, parseInt(m.episode, 10) || 0),
         totalEpisodes: Math.max(0, parseInt(m.totalEpisodes, 10) || 0),
         note: String(m.note || ""),
-        updatedAt: Date.now() - idx * 1000
-      }));
+        forceEmbed: Boolean(m.forceEmbed),
+        updatedAt: Number(m.updatedAt) || (Date.now() - idx * 1000)
+      };
+    }
+
+    function cloneDefaults() {
+      return DEFAULT_MOVIES.map((m, idx) => normalizeMovie(m, idx));
     }
 
     function loadState() {
@@ -1203,16 +1284,7 @@
         try {
           const parsed = JSON.parse(raw);
           if (Array.isArray(parsed) && parsed.length > 0) {
-            state.movies = parsed.map((m, idx) => ({
-              id: String(m.id || "m-" + idx + "-" + Date.now()),
-              title: String(m.title || "Chưa đặt tên"),
-              url: sanitizeUrl(m.url || ""),
-              poster: sanitizeUrl(m.poster || ""),
-              episode: Math.max(0, parseInt(m.episode, 10) || 0),
-              totalEpisodes: Math.max(0, parseInt(m.totalEpisodes, 10) || 0),
-              note: String(m.note || ""),
-              updatedAt: Number(m.updatedAt) || (Date.now() - idx * 1000)
-            }));
+            state.movies = parsed.map((m, idx) => normalizeMovie(m, idx));
 
             // Tự đồng bộ phim mới thêm từ DEFAULT_MOVIES mà vẫn giữ nguyên tiến độ tập đã lưu
             let addedCount = 0;
@@ -1222,7 +1294,6 @@
                 state.movies.unshift(def);
                 addedCount++;
               } else {
-                // Nếu trên máy đang để link Google Search tạm mà code đã có link thật thì tự cập nhật
                 if (existing.url.includes("google.com/search") && def.url && !def.url.includes("google.com/search")) {
                   existing.url = def.url;
                 }
@@ -1246,7 +1317,7 @@
     }
 
     function saveMovies() {
-      safeSetStorage(STORAGE_KEY, JSON.stringify(state.movies));
+      return safeSetStorage(STORAGE_KEY, JSON.stringify(state.movies));
     }
 
     function savePrefs() {
@@ -1254,7 +1325,113 @@
     }
 
     /* =====================================================================
-       3) TIỆN ÍCH (POSTER FALLBACK, URL, ESCAPE HTML, TOAST)
+       3) NHẬN DIỆN LINK PHÁT TRỰC TIẾP (.mp4 / .m3u8 / YouTube / iframe)
+    ===================================================================== */
+    function getYouTubeEmbedUrl(url) {
+      if (!url) return null;
+      let match = url.match(/(?:youtube\.com\/watch\?v=|youtu\.be\/|youtube\.com\/shorts\/)([a-zA-Z0-9_-]{11})/);
+      if (match && match[1]) {
+        return `https://www.youtube.com/embed/${match[1]}?autoplay=1&rel=0`;
+      }
+      match = url.match(/youtube\.com\/embed\/([a-zA-Z0-9_-]{11})/);
+      if (match && match[1]) {
+        return url.includes("autoplay=") ? url : `${url}${url.includes("?") ? "&" : "?"}autoplay=1&rel=0`;
+      }
+      return null;
+    }
+
+    function detectPlayableType(movie) {
+      if (!movie || !movie.url) return "none";
+      const u = movie.url.trim();
+      const lower = u.toLowerCase().split("?")[0].split("#")[0];
+      if (getYouTubeEmbedUrl(u)) return "youtube";
+      if (lower.endsWith(".m3u8")) return "m3u8";
+      if (lower.endsWith(".mp4") || lower.endsWith(".webm") || lower.endsWith(".ogg")) return "video";
+      if (movie.forceEmbed) return "iframe";
+      return "external";
+    }
+
+    function openPlayerModal(movie) {
+      const type = detectPlayableType(movie);
+      lastFocusedBeforeModal = document.activeElement;
+      state.playingId = movie.id;
+
+      const modal = document.getElementById("playerModal");
+      const stage = document.getElementById("playerStage");
+      document.getElementById("playerModalTitle").textContent = `${movie.title} — ${episodeLabel(movie)}`;
+      document.getElementById("playerOpenExternal").href = movie.url;
+      document.getElementById("playerOpenExternal").target = state.openInNewTab ? "_blank" : "_self";
+
+      destroyPlayerStage();
+
+      if (type === "youtube") {
+        const embedUrl = getYouTubeEmbedUrl(movie.url);
+        const iframe = document.createElement("iframe");
+        iframe.src = embedUrl;
+        iframe.allow = "accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; fullscreen";
+        iframe.allowFullscreen = true;
+        stage.appendChild(iframe);
+        document.getElementById("playerHint").textContent = "Đang phát YouTube trực tiếp • Bấm Back để đóng.";
+      } else if (type === "m3u8") {
+        const video = document.createElement("video");
+        video.controls = true;
+        video.autoplay = true;
+        video.playsInline = true;
+        stage.appendChild(video);
+
+        if (window.Hls && window.Hls.isSupported()) {
+          activeHls = new window.Hls();
+          activeHls.loadSource(movie.url);
+          activeHls.attachMedia(video);
+          activeHls.on(window.Hls.Events.MANIFEST_PARSED, () => {
+            video.play().catch(() => {});
+          });
+        } else if (video.canPlayType("application/vnd.apple.mpegurl")) {
+          video.src = movie.url;
+          video.play().catch(() => {});
+        } else {
+          video.src = movie.url;
+        }
+        document.getElementById("playerHint").textContent = "Đang phát luồng HLS (.m3u8) • Bấm Back để đóng.";
+      } else if (type === "video") {
+        const video = document.createElement("video");
+        video.src = movie.url;
+        video.controls = true;
+        video.autoplay = true;
+        video.playsInline = true;
+        stage.appendChild(video);
+        video.play().catch(() => {});
+        document.getElementById("playerHint").textContent = "Đang phát video trực tiếp • Bấm Back để đóng.";
+      } else if (type === "iframe") {
+        const iframe = document.createElement("iframe");
+        iframe.src = movie.url;
+        iframe.allowFullscreen = true;
+        stage.appendChild(iframe);
+        document.getElementById("playerHint").textContent = "Nếu màn hình trắng/từ chối kết nối, bấm 'Mở link gốc'.";
+      }
+
+      modal.classList.add("open");
+      window.setTimeout(() => document.getElementById("playerModalClose").focus(), 60);
+    }
+
+    function destroyPlayerStage() {
+      if (activeHls) {
+        try { activeHls.destroy(); } catch (e) {}
+        activeHls = null;
+      }
+      const stage = document.getElementById("playerStage");
+      stage.innerHTML = "";
+    }
+
+    function closePlayerModal() {
+      destroyPlayerStage();
+      state.playingId = null;
+      document.getElementById("playerModal").classList.remove("open");
+      restoreFocusAfterModal();
+    }
+
+    /* =====================================================================
+       4) TIỆN ÍCH (POSTER FALLBACK, URL, ESCAPE HTML, TOAST)
     ===================================================================== */
     function sanitizeUrl(url) {
       const trimmed = String(url || "").trim();
@@ -1361,7 +1538,7 @@
         el.style.transform = "translateY(8px)";
         el.style.transition = "all 0.2s ease";
         window.setTimeout(() => el.remove(), 220);
-      }, 2400);
+      }, 2600);
     }
 
     function getFilteredMovies() {
@@ -1387,7 +1564,7 @@
     }
 
     /* =====================================================================
-       4) RENDER GIAO DIỆN
+       5) RENDER GIAO DIỆN
     ===================================================================== */
     function renderHero() {
       const heroSection = document.getElementById("heroSection");
@@ -1407,6 +1584,9 @@
       heroBg.alt = movie.title;
 
       const done = isCompleted(movie);
+      const playType = detectPlayableType(movie);
+      const isDirect = playType === "youtube" || playType === "m3u8" || playType === "video" || playType === "iframe";
+
       document.getElementById("heroEyebrow").textContent = done ? "✓ Đã hoàn thành" : "● Đang xem dở";
       document.getElementById("heroTitle").textContent = movie.title;
 
@@ -1414,12 +1594,15 @@
       epEl.textContent = episodeLabel(movie);
       epEl.className = "hero-pill " + (done ? "done" : "ep");
 
-      document.getElementById("heroNote").textContent = movie.note || "Bấm OK để mở link xem ngay";
+      const modeBadge = document.getElementById("heroModeBadge");
+      modeBadge.style.display = isDirect ? "inline-flex" : "none";
+
+      document.getElementById("heroNote").textContent = movie.note || "Bấm OK để xem ngay";
 
       const watchBtn = document.getElementById("heroWatchBtn");
       watchBtn.href = movie.url || "#";
       watchBtn.target = state.openInNewTab ? "_blank" : "_self";
-      watchBtn.textContent = done ? "↺ Xem lại" : `▶ Xem tập ${movie.episode}`;
+      watchBtn.textContent = isDirect ? "▶ Phát trực tiếp" : (done ? "↺ Xem lại" : `▶ Xem tập ${movie.episode}`);
       watchBtn.dataset.movieId = movie.id;
 
       document.getElementById("heroPlusBtn").dataset.movieId = movie.id;
@@ -1452,6 +1635,8 @@
         const pct = progressPercent(movie);
         const posterSrc = movie.poster || makeFallbackPoster(movie.title, movie.id);
         const target = state.openInNewTab ? "_blank" : "_self";
+        const playType = detectPlayableType(movie);
+        const isDirect = playType === "youtube" || playType === "m3u8" || playType === "video" || playType === "iframe";
 
         const card = document.createElement("article");
         card.className = "card";
@@ -1471,9 +1656,9 @@
             <div class="card-poster-overlay">
               <div class="card-top-badges">
                 <span class="badge-ep ${done ? "completed" : ""}">${escapeXml(episodeLabel(movie))}</span>
-                ${done ? `<span class="badge-status">XONG</span>` : ""}
+                ${done ? `<span class="badge-status">XONG</span>` : (isDirect ? `<span class="badge-status direct">TRỰC TIẾP</span>` : "")}
               </div>
-              <span class="card-poster-play">▶ ${done ? "Xem lại" : "Xem ngay"}</span>
+              <span class="card-poster-play">▶ ${isDirect ? "Phát ngay" : (done ? "Xem lại" : "Xem ngay")}</span>
             </div>
           </a>
           <div class="progress-track">
@@ -1481,7 +1666,7 @@
           </div>
           <div class="card-body">
             <div class="card-title" title="${escapeXml(movie.title)}">${escapeXml(movie.title)}</div>
-            <div class="card-note">${escapeXml(movie.note || (movie.url ? "Sẵn sàng mở trên Cốc Cốc" : "Chưa có link phim"))}</div>
+            <div class="card-note">${escapeXml(movie.note || (movie.url ? (isDirect ? "Phát trực tiếp trong Rạp Nhà" : "Mở trên trình duyệt") : "Chưa có link phim"))}</div>
             <div class="card-actions">
               <a
                 class="btn btn-watch-sm"
@@ -1547,13 +1732,13 @@
       if (restoreFocusSelector) {
         const el = document.querySelector(restoreFocusSelector);
         if (el) {
-          el.focus({ preventScroll: true });
+          setTvFocus(el);
         }
       }
     }
 
     /* =====================================================================
-       5) THAO TÁC PHIM (THÊM / SỬA / XOÁ / +1 TẬP / -1 TẬP)
+       6) THAO TÁC PHIM & MODAL (ĐÃ SỬA LỖI NÚT THÊM MỚI)
     ===================================================================== */
     function changeEpisode(id, delta) {
       const movie = state.movies.find((m) => m.id === id);
@@ -1575,6 +1760,9 @@
       state.selectedId = movie.id;
       saveMovies();
       renderAll(`[data-action="${delta > 0 ? "inc" : "dec"}"][data-id="${cssEscape(id)}"]`);
+      if (state.playingId === id) {
+        document.getElementById("playerModalTitle").textContent = `${movie.title} — ${episodeLabel(movie)}`;
+      }
       showToast(`${movie.title}: ${episodeLabel(movie)}`);
     }
 
@@ -1599,21 +1787,93 @@
         document.getElementById("fieldEpisode").value = movie.episode;
         document.getElementById("fieldTotal").value = movie.totalEpisodes;
         document.getElementById("fieldNote").value = movie.note;
+        document.getElementById("fieldForceEmbed").checked = Boolean(movie.forceEmbed);
       } else {
         titleEl.textContent = "Thêm phim mới";
-        document.getElementById("movieForm").reset();
         document.getElementById("fieldId").value = "";
+        document.getElementById("fieldTitle").value = "";
+        document.getElementById("fieldUrl").value = "";
+        document.getElementById("fieldPoster").value = "";
         document.getElementById("fieldEpisode").value = "1";
         document.getElementById("fieldTotal").value = "0";
+        document.getElementById("fieldNote").value = "";
+        document.getElementById("fieldForceEmbed").checked = false;
       }
 
       modal.classList.add("open");
-      window.setTimeout(() => document.getElementById("fieldTitle").focus(), 40);
+      window.setTimeout(() => setTvFocus(document.getElementById("fieldTitle")), 50);
     }
 
     function closeMovieModal() {
       document.getElementById("movieModal").classList.remove("open");
       restoreFocusAfterModal();
+    }
+
+    function handleSaveMovie(e) {
+      if (e) e.preventDefault();
+      const id = document.getElementById("fieldId").value.trim();
+      const title = document.getElementById("fieldTitle").value.trim();
+      const url = sanitizeUrl(document.getElementById("fieldUrl").value);
+      const poster = sanitizeUrl(document.getElementById("fieldPoster").value);
+      const episode = Math.max(0, parseInt(document.getElementById("fieldEpisode").value, 10) || 0);
+      const totalEpisodes = Math.max(0, parseInt(document.getElementById("fieldTotal").value, 10) || 0);
+      const note = document.getElementById("fieldNote").value.trim();
+      const forceEmbed = document.getElementById("fieldForceEmbed").checked;
+
+      if (!title) {
+        showToast("Vui lòng nhập tên phim.", true);
+        setTvFocus(document.getElementById("fieldTitle"));
+        return;
+      }
+      if (!url) {
+        showToast("Link phim chưa hợp lệ (ví dụ: https://... hoặc domain.com/phim).", true);
+        setTvFocus(document.getElementById("fieldUrl"));
+        return;
+      }
+
+      if (id) {
+        const movie = state.movies.find((m) => m.id === id);
+        if (movie) {
+          movie.title = title;
+          movie.url = url;
+          movie.poster = poster;
+          movie.episode = episode;
+          movie.totalEpisodes = totalEpisodes;
+          movie.note = note;
+          movie.forceEmbed = forceEmbed;
+          movie.updatedAt = Date.now();
+          state.selectedId = movie.id;
+          showToast(`Đã cập nhật: ${title}`);
+        }
+      } else {
+        const newMovie = {
+          id: "movie-" + Date.now(),
+          title,
+          url,
+          poster,
+          episode,
+          totalEpisodes,
+          note,
+          forceEmbed,
+          updatedAt: Date.now()
+        };
+        state.movies.unshift(newMovie);
+        state.selectedId = newMovie.id;
+        // Nếu đang ở bộ lọc "Đã xem xong" thì tự chuyển về "Tất cả" để thấy phim mới
+        if (state.filter === "done" && !isCompleted(newMovie)) {
+          state.filter = "all";
+        }
+        state.query = "";
+        document.getElementById("searchInput").value = "";
+        showToast(`Đã thêm: ${title}`);
+      }
+
+      const saved = saveMovies();
+      if (!saved) {
+        showToast("Cảnh báo: Trình duyệt đang chặn lưu cục bộ (localStorage).", true);
+      }
+      renderAll();
+      closeMovieModal();
     }
 
     function openDeleteModal(id) {
@@ -1624,7 +1884,7 @@
       document.getElementById("deleteConfirmText").textContent =
         `Bạn có chắc muốn xoá "${movie.title}" khỏi danh sách?`;
       document.getElementById("deleteModal").classList.add("open");
-      window.setTimeout(() => document.getElementById("btnCancelDelete").focus(), 40);
+      window.setTimeout(() => setTvFocus(document.getElementById("btnCancelDelete")), 50);
     }
 
     function closeDeleteModal() {
@@ -1638,7 +1898,7 @@
       renderOpenModeText();
       document.getElementById("jsonBox").value = JSON.stringify(state.movies, null, 2);
       document.getElementById("settingsModal").classList.add("open");
-      window.setTimeout(() => document.getElementById("btnToggleOpenMode").focus(), 40);
+      window.setTimeout(() => setTvFocus(document.getElementById("btnToggleOpenMode")), 50);
     }
 
     function closeSettingsModal() {
@@ -1648,7 +1908,7 @@
 
     function restoreFocusAfterModal() {
       if (lastFocusedBeforeModal && document.body.contains(lastFocusedBeforeModal)) {
-        lastFocusedBeforeModal.focus({ preventScroll: true });
+        setTvFocus(lastFocusedBeforeModal);
       } else {
         focusFirstMovie();
       }
@@ -1656,7 +1916,7 @@
 
     function focusFirstMovie() {
       const first = document.querySelector("#movieGrid .card-poster-link, #heroWatchBtn");
-      if (first) first.focus({ preventScroll: true });
+      if (first) setTvFocus(first);
     }
 
     function anyModalOpen() {
@@ -1664,8 +1924,16 @@
     }
 
     /* =====================================================================
-       6) ĐIỀU HƯỚNG BẰNG REMOTE MI BOX (D-PAD SPATIAL NAVIGATION)
+       7) ĐIỀU HƯỚNG BẰNG REMOTE MI BOX (TỰ BẬT CHẾ ĐỘ NÚT BẤM, ẨN CON TRỎ)
     ===================================================================== */
+    function setTvFocus(el) {
+      if (!el) return;
+      document.querySelectorAll(".is-tv-focus").forEach((n) => n.classList.remove("is-tv-focus"));
+      el.classList.add("is-tv-focus");
+      el.focus({ preventScroll: true });
+      el.scrollIntoView({ behavior: "smooth", block: "center", inline: "nearest" });
+    }
+
     function getFocusableElements() {
       const openModal = anyModalOpen();
       const scope = openModal || document;
@@ -1681,10 +1949,9 @@
       const focusables = getFocusableElements();
       if (focusables.length === 0) return;
 
-      const current = document.activeElement;
+      const current = document.querySelector(".is-tv-focus") || document.activeElement;
       if (!focusables.includes(current)) {
-        focusables[0].focus({ preventScroll: true });
-        focusables[0].scrollIntoView({ behavior: "smooth", block: "center" });
+        setTvFocus(focusables[0]);
         return;
       }
 
@@ -1729,7 +1996,6 @@
 
         if (!valid) continue;
 
-        // Ưu tiên phần tử thẳng hàng hơn (tránh nhảy chéo khó chịu trên TV)
         const penalty = (direction === "left" || direction === "right")
           ? (secondary > curRect.height * 0.9 ? secondary * 3.2 : secondary * 1.4)
           : secondary * 1.35;
@@ -1742,18 +2008,25 @@
       }
 
       if (bestEl) {
-        bestEl.focus({ preventScroll: true });
-        bestEl.scrollIntoView({ behavior: "smooth", block: "center", inline: "nearest" });
+        setTvFocus(bestEl);
       }
     }
 
     function handleRemoteKeys(e) {
+      const code = e.keyCode || e.which;
+      const key = e.key;
       const tag = (e.target && e.target.tagName) ? e.target.tagName.toLowerCase() : "";
       const isTextInput = tag === "input" || tag === "textarea";
 
-      if (e.key === "Escape" || (e.key === "Backspace" && !isTextInput)) {
+      // Bật chế độ TV (ẩn con trỏ chuột trên web) khi bấm phím mũi tên
+      if (["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"].includes(key) || [37, 38, 39, 40].includes(code)) {
+        document.body.classList.add("tv-mode");
+      }
+
+      if (key === "Escape" || code === 27 || ((key === "Backspace" || code === 8) && !isTextInput)) {
         if (anyModalOpen()) {
           e.preventDefault();
+          closePlayerModal();
           closeMovieModal();
           closeDeleteModal();
           closeSettingsModal();
@@ -1761,33 +2034,40 @@
         }
       }
 
-      // Cho phép gõ mũi tên trái/phải bình thường trong ô nhập liệu
-      if (isTextInput && (e.key === "ArrowLeft" || e.key === "ArrowRight")) {
+      if (isTextInput && (key === "ArrowLeft" || key === "ArrowRight" || code === 37 || code === 39)) {
         return;
       }
 
-      if (e.key === "ArrowRight") {
+      if (key === "ArrowRight" || code === 39) {
         e.preventDefault();
         moveFocusSpatially("right");
-      } else if (e.key === "ArrowLeft") {
+      } else if (key === "ArrowLeft" || code === 37) {
         e.preventDefault();
         moveFocusSpatially("left");
-      } else if (e.key === "ArrowDown") {
+      } else if (key === "ArrowDown" || code === 40) {
         e.preventDefault();
         moveFocusSpatially("down");
-      } else if (e.key === "ArrowUp") {
+      } else if (key === "ArrowUp" || code === 38) {
         e.preventDefault();
         moveFocusSpatially("up");
       }
     }
 
+    // Nếu người dùng thực sự di chuyển chuột trên máy tính thì hiện lại con trỏ
+    document.addEventListener("mousemove", () => {
+      document.body.classList.remove("tv-mode");
+    });
+
     /* =====================================================================
-       7) GẮN SỰ KIỆN
+       8) GẮN SỰ KIỆN
     ===================================================================== */
     document.addEventListener("keydown", handleRemoteKeys);
 
-    // Cập nhật Hero khi người dùng di chuyển remote qua card phim
     document.addEventListener("focusin", (e) => {
+      if (e.target && e.target.matches && e.target.matches("a, button, input, textarea, select")) {
+        document.querySelectorAll(".is-tv-focus").forEach((n) => n.classList.remove("is-tv-focus"));
+        e.target.classList.add("is-tv-focus");
+      }
       const card = e.target.closest && e.target.closest(".card");
       if (card && card.dataset.id && state.selectedId !== card.dataset.id) {
         state.selectedId = card.dataset.id;
@@ -1795,7 +2075,23 @@
       }
     });
 
-    // Click delegation trên lưới phim
+    function triggerWatchMovie(e, movie) {
+      if (!movie || !movie.url) {
+        e.preventDefault();
+        showToast("Phim này chưa có link. Hãy bấm Sửa để thêm link.", true);
+        return;
+      }
+      movie.updatedAt = Date.now();
+      state.selectedId = movie.id;
+      saveMovies();
+
+      const type = detectPlayableType(movie);
+      if (type === "youtube" || type === "m3u8" || type === "video" || type === "iframe") {
+        e.preventDefault();
+        openPlayerModal(movie);
+      }
+    }
+
     document.getElementById("movieGrid").addEventListener("click", (e) => {
       const trigger = e.target.closest("[data-action]");
       if (!trigger) return;
@@ -1804,14 +2100,7 @@
 
       if (action === "watch") {
         const movie = state.movies.find((m) => m.id === id);
-        if (!movie || !movie.url) {
-          e.preventDefault();
-          showToast("Phim này chưa có link web. Hãy bấm Sửa để thêm link.", true);
-          return;
-        }
-        movie.updatedAt = Date.now();
-        state.selectedId = id;
-        saveMovies();
+        triggerWatchMovie(e, movie);
       } else if (action === "inc") {
         changeEpisode(id, 1);
       } else if (action === "dec") {
@@ -1824,14 +2113,10 @@
       }
     });
 
-    // Hero buttons
     document.getElementById("heroWatchBtn").addEventListener("click", (e) => {
       const id = e.currentTarget.dataset.movieId;
       const movie = state.movies.find((m) => m.id === id);
-      if (!movie || !movie.url) {
-        e.preventDefault();
-        showToast("Phim này chưa có link web. Hãy bấm Sửa phim để thêm link.", true);
-      }
+      triggerWatchMovie(e, movie);
     });
 
     document.getElementById("heroPlusBtn").addEventListener("click", (e) => {
@@ -1843,7 +2128,6 @@
       if (movie) openMovieModal(movie);
     });
 
-    // Topbar & filter
     document.getElementById("btnAddMovie").addEventListener("click", () => openMovieModal(null));
     document.getElementById("btnEmptyAdd").addEventListener("click", () => openMovieModal(null));
     document.getElementById("btnSettings").addEventListener("click", openSettingsModal);
@@ -1860,60 +2144,14 @@
       });
     });
 
-    // Movie modal submit
-    document.getElementById("movieForm").addEventListener("submit", (e) => {
-      e.preventDefault();
-      const id = document.getElementById("fieldId").value.trim();
-      const title = document.getElementById("fieldTitle").value.trim();
-      const url = sanitizeUrl(document.getElementById("fieldUrl").value);
-      const poster = sanitizeUrl(document.getElementById("fieldPoster").value);
-      const episode = Math.max(0, parseInt(document.getElementById("fieldEpisode").value, 10) || 0);
-      const totalEpisodes = Math.max(0, parseInt(document.getElementById("fieldTotal").value, 10) || 0);
-      const note = document.getElementById("fieldNote").value.trim();
-
-      if (!title) {
-        showToast("Vui lòng nhập tên phim.", true);
-        return;
-      }
-      if (!url) {
-        showToast("Link web phim chưa hợp lệ (cần bắt đầu bằng https:// hoặc http://).", true);
-        return;
-      }
-
-      if (id) {
-        const movie = state.movies.find((m) => m.id === id);
-        if (movie) {
-          movie.title = title;
-          movie.url = url;
-          movie.poster = poster;
-          movie.episode = episode;
-          movie.totalEpisodes = totalEpisodes;
-          movie.note = note;
-          movie.updatedAt = Date.now();
-          state.selectedId = movie.id;
-          showToast(`Đã cập nhật: ${title}`);
-        }
-      } else {
-        const newMovie = {
-          id: "movie-" + Date.now(),
-          title,
-          url,
-          poster,
-          episode,
-          totalEpisodes,
-          note,
-          updatedAt: Date.now()
-        };
-        state.movies.unshift(newMovie);
-        state.selectedId = newMovie.id;
-        showToast(`Đã thêm: ${title}`);
-      }
-
-      saveMovies();
-      renderAll();
-      closeMovieModal();
+    // Player modal
+    document.getElementById("playerModalClose").addEventListener("click", closePlayerModal);
+    document.getElementById("playerPlusBtn").addEventListener("click", () => {
+      if (state.playingId) changeEpisode(state.playingId, 1);
     });
 
+    // Movie modal submit
+    document.getElementById("movieForm").addEventListener("submit", handleSaveMovie);
     document.getElementById("movieModalClose").addEventListener("click", closeMovieModal);
     document.getElementById("btnCancelMovie").addEventListener("click", closeMovieModal);
 
@@ -1979,16 +2217,7 @@
       try {
         const parsed = JSON.parse(document.getElementById("jsonBox").value);
         if (!Array.isArray(parsed)) throw new Error("Not array");
-        state.movies = parsed.map((m, idx) => ({
-          id: String(m.id || "import-" + idx + "-" + Date.now()),
-          title: String(m.title || "Chưa đặt tên"),
-          url: sanitizeUrl(m.url || ""),
-          poster: sanitizeUrl(m.poster || ""),
-          episode: Math.max(0, parseInt(m.episode, 10) || 0),
-          totalEpisodes: Math.max(0, parseInt(m.totalEpisodes, 10) || 0),
-          note: String(m.note || ""),
-          updatedAt: Date.now() - idx * 1000
-        }));
+        state.movies = parsed.map((m, idx) => normalizeMovie(m, idx));
         state.selectedId = state.movies[0] ? state.movies[0].id : null;
         saveMovies();
         renderAll();
@@ -1998,16 +2227,21 @@
       }
     });
 
-    // Click outside modal to close
     document.querySelectorAll(".modal-backdrop").forEach((backdrop) => {
       backdrop.addEventListener("click", (e) => {
         if (e.target === backdrop) {
+          closePlayerModal();
           closeMovieModal();
           closeDeleteModal();
           closeSettingsModal();
         }
       });
     });
+
+    // Tự động bật chế độ TV nếu mở trên Android TV / Mi Box
+    if (/android|tv|mibox|smarttv|browsehere/i.test(navigator.userAgent)) {
+      document.body.classList.add("tv-mode");
+    }
 
     // Khởi chạy
     loadState();
@@ -2016,3 +2250,8 @@
   </script>
 </body>
 </html>
+'''
+
+with open("index.html", "w", encoding="utf-8") as f:
+    f.write(html_content)
+print("Saved index.html successfully, size:", len(html_content))
