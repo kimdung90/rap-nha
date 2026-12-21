@@ -1045,6 +1045,7 @@
       <div class="player-footer">
         <span id="playerHint" class="form-hint" style="font-size:13px;">Bấm <strong>Back</strong> hoặc nút ✕ để quay lại danh sách phim.</span>
         <div style="display:flex; gap:10px; flex-wrap:wrap;">
+          <button id="playerSaveTimeBtn" class="btn btn-ghost" type="button">⏱ Lưu mốc</button>
           <button id="playerFullscreenBtn" class="btn btn-secondary" type="button">⛶ Toàn màn hình</button>
           <button id="playerPlusBtn" class="btn btn-primary" type="button">＋1 tập</button>
           <a id="playerOpenExternal" class="btn btn-secondary" href="#" target="_self" rel="noopener noreferrer">Mở link gốc</a>
@@ -1472,6 +1473,7 @@
         iframe.allowFullscreen = true;
         stage.appendChild(iframe);
         document.getElementById("playerHint").textContent = "Đang phát YouTube trực tiếp • Bấm Back để đóng.";
+
       } else if (type === "m3u8") {
         const video = document.createElement("video");
         video.controls = true;
@@ -2253,6 +2255,37 @@
 
     // Player modal
     document.getElementById("playerModalClose").addEventListener("click", closePlayerModal);
+    document.getElementById("playerSaveTimeBtn").addEventListener("click", () => {
+      if (!state.playingId) return;
+      const movie = state.movies.find((m) => m.id === state.playingId);
+      if (!movie) return;
+      const currentVideo = document.querySelector("#playerStage video");
+      if (currentVideo) {
+        const sec = Math.floor(currentVideo.currentTime || 0);
+        savePlaybackTime(movie.id, movie.episode, sec);
+        showToast(`Đã lưu mốc ${formatTime(sec)} cho ${movie.title}`);
+        return;
+      }
+      const prevSec = getSavedPlaybackTime(movie.id, movie.episode);
+      const input = window.prompt(
+        `Nhập phút:giây đang xem của "${movie.title}" (ví dụ 14:30):`,
+        prevSec > 0 ? formatTime(prevSec) : "00:00"
+      );
+      if (!input) return;
+      const parts = input.trim().split(":").map((n) => parseInt(n, 10));
+      if (parts.some((n) => isNaN(n) || n < 0)) {
+        showToast("Định dạng thời gian không hợp lệ.", true);
+        return;
+      }
+      let sec = 0;
+      if (parts.length === 3) sec = parts[0] * 3600 + parts[1] * 60 + parts[2];
+      else if (parts.length === 2) sec = parts[0] * 60 + parts[1];
+      else sec = parts[0];
+      savePlaybackTime(movie.id, movie.episode, sec);
+      document.getElementById("playerHint").textContent = `Mốc đã lưu: ${formatTime(sec)} • Bấm Back để đóng.`;
+      showToast(`Đã lưu mốc ${formatTime(sec)}`);
+    });
+
     document.getElementById("playerFullscreenBtn").addEventListener("click", () => {
       const target = document.querySelector("#playerStage video, #playerStage iframe") || document.getElementById("playerModal");
       if (!target) return;
