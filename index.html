@@ -934,6 +934,61 @@
       }
     }
 
+
+    .card-tags {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 5px;
+      margin-top: 2px;
+    }
+    .tag-pill {
+      font-size: 11px;
+      font-weight: 700;
+      padding: 2px 8px;
+      border-radius: 99px;
+      background: rgba(255, 255, 255, 0.12);
+      color: #e5e5e5;
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      cursor: pointer;
+    }
+    .tag-pill:hover {
+      background: rgba(229, 9, 20, 0.35);
+      border-color: rgba(229, 9, 20, 0.6);
+      color: #fff;
+    }
+    .chip.tag-chip {
+      padding: 6px 14px;
+      font-size: 13px;
+      background: rgba(255, 255, 255, 0.06);
+      border: 1px solid rgba(255, 255, 255, 0.14);
+    }
+    .chip.tag-chip.active {
+      background: var(--accent);
+      color: #fff;
+      border-color: var(--accent);
+    }
+    .card-sub-actions.three {
+      grid-template-columns: 1fr 1fr 1fr;
+    }
+    .btn-star.active,
+    .badge-star {
+      color: #f5c518;
+      border-color: rgba(245, 197, 24, 0.55);
+      background: rgba(245, 197, 24, 0.16);
+    }
+    .btn-watched.active {
+      color: #7bf296;
+      border-color: rgba(70, 211, 105, 0.5);
+      background: rgba(70, 211, 105, 0.18);
+    }
+    .tag-filter-row {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+      padding: 0 4vw 16px;
+    }
+
     @media (max-width: 720px) {
       .topbar { padding: 12px 16px; }
       .search-input { width: 170px; }
@@ -996,6 +1051,12 @@
         <button id="heroPlusBtn" class="btn btn-primary" type="button">
           ＋1 tập
         </button>
+        <button id="heroStarBtn" class="btn btn-secondary btn-star" type="button">
+          ☆ Gắn sao
+        </button>
+        <button id="heroWatchedBtn" class="btn btn-secondary btn-watched" type="button">
+          ○ Đã xem
+        </button>
         <button id="heroEditBtn" class="btn btn-secondary" type="button">
           ✎ Sửa phim
         </button>
@@ -1009,6 +1070,7 @@
       <button class="chip active" type="button" data-filter="all">Tất cả</button>
       <button class="chip" type="button" data-filter="watching">Đang xem</button>
       <button class="chip" type="button" data-filter="done">Đã xem xong</button>
+      <button class="chip" type="button" data-filter="favorite">★ Yêu thích</button>
     </div>
     <div class="remote-hint">
       <span>Điều khiển Mi Box:</span>
@@ -1017,6 +1079,8 @@
       <span><span class="kbd">Back</span> Đóng</span>
     </div>
   </div>
+
+  <div id="tagFilterRow" class="tag-filter-row" aria-label="Lọc theo tag phim" style="display:none;"></div>
 
   <!-- MOVIE GRID -->
   <main>
@@ -1098,8 +1162,24 @@
           </div>
 
           <div class="form-group">
+            <label class="form-label" for="fieldTags">Tags (ngăn cách bằng dấu phẩy)</label>
+            <input id="fieldTags" class="form-input" type="text" placeholder="Ví dụ: AI, BL, Thái, Hàn, Hành động" />
+          </div>
+
+          <div class="form-group">
             <label class="form-label" for="fieldNote">Ghi chú ngắn (tuỳ chọn)</label>
             <input id="fieldNote" class="form-input" type="text" placeholder="Ví dụ: Vietsub • Đang ra thứ 5" />
+          </div>
+
+          <div class="form-row">
+            <label class="checkbox-row" for="fieldStarred">
+              <input id="fieldStarred" type="checkbox" />
+              <span class="form-label" style="font-weight:600; font-size:13px;">★ Gắn sao yêu thích</span>
+            </label>
+            <label class="checkbox-row" for="fieldWatched">
+              <input id="fieldWatched" type="checkbox" />
+              <span class="form-label" style="font-weight:600; font-size:13px;">✓ Đánh dấu đã xem</span>
+            </label>
           </div>
         </div>
         <div class="modal-footer">
@@ -1245,6 +1325,7 @@
     let state = {
       movies: [],
       filter: "all",
+      activeTag: "",
       query: "",
       selectedId: null,
       pendingDeleteId: null,
@@ -1282,6 +1363,9 @@
         episode: Math.max(0, parseInt(m.episode, 10) || 0),
         totalEpisodes: Math.max(0, parseInt(m.totalEpisodes, 10) || 0),
         note: String(m.note || ""),
+        tags: Array.isArray(m.tags) ? m.tags.map(t => String(t).trim()).filter(Boolean) : parseTags(m.tags),
+        starred: Boolean(m.starred),
+        watched: Boolean(m.watched),
         forceEmbed: Boolean(m.forceEmbed),
         updatedAt: Number(m.updatedAt) || (Date.now() - idx * 1000)
       };
@@ -1618,8 +1702,21 @@
       return "data:image/svg+xml;charset=UTF-8," + encodeURIComponent(svg);
     }
 
+    function parseTags(str) {
+      if (!str) return [];
+      return Array.from(new Set(
+        String(str).split(/[,;]+/).map(t => t.trim()).filter(Boolean)
+      ));
+    }
+
+    function getAllTags() {
+      const set = new Set();
+      state.movies.forEach(m => (m.tags || []).forEach(t => set.add(t)));
+      return Array.from(set).sort((a, b) => a.localeCompare(b, "vi"));
+    }
+
     function isCompleted(movie) {
-      return movie.totalEpisodes > 0 && movie.episode >= movie.totalEpisodes;
+      return Boolean(movie.watched) || (movie.totalEpisodes > 0 && movie.episode >= movie.totalEpisodes);
     }
 
     function episodeLabel(movie) {
@@ -1655,8 +1752,10 @@
       return state.movies.filter((m) => {
         if (state.filter === "watching" && isCompleted(m)) return false;
         if (state.filter === "done" && !isCompleted(m)) return false;
+        if (state.filter === "favorite" && !m.starred) return false;
+        if (state.activeTag && !(m.tags || []).includes(state.activeTag)) return false;
         if (q) {
-          const hay = (m.title + " " + m.note).toLowerCase();
+          const hay = (m.title + " " + m.note + " " + (m.tags || []).join(" ")).toLowerCase();
           if (!hay.includes(q)) return false;
         }
         return true;
@@ -1716,6 +1815,14 @@
 
       document.getElementById("heroPlusBtn").dataset.movieId = movie.id;
       document.getElementById("heroEditBtn").dataset.movieId = movie.id;
+      const starBtn = document.getElementById("heroStarBtn");
+      starBtn.dataset.movieId = movie.id;
+      starBtn.classList.toggle("active", Boolean(movie.starred));
+      starBtn.textContent = movie.starred ? "★ Đã gắn sao" : "☆ Gắn sao";
+      const watchedBtn = document.getElementById("heroWatchedBtn");
+      watchedBtn.dataset.movieId = movie.id;
+      watchedBtn.classList.toggle("active", done);
+      watchedBtn.textContent = done ? "✓ Đã xem" : "○ Đã xem";
     }
 
     function renderGrid() {
@@ -1726,7 +1833,8 @@
       const headingMap = {
         all: "Danh sách phim của bạn",
         watching: "Phim đang xem dở",
-        done: "Phim đã xem xong"
+        done: "Phim đã xem xong",
+        favorite: "Phim yêu thích ★"
       };
       document.getElementById("gridHeading").textContent = headingMap[state.filter] || headingMap.all;
       document.getElementById("movieCount").textContent = `${list.length} phim`;
@@ -1765,7 +1873,10 @@
             <div class="card-poster-overlay">
               <div class="card-top-badges">
                 <span class="badge-ep ${done ? "completed" : ""}">${escapeXml(episodeLabel(movie))}</span>
-                ${done ? `<span class="badge-status">XONG</span>` : (isDirect ? `<span class="badge-status direct">TRỰC TIẾP</span>` : "")}
+                <span style="display:flex; gap:4px; align-items:center;">
+                  ${movie.starred ? `<span class="badge-status badge-star">★</span>` : ""}
+                  ${done ? `<span class="badge-status">ĐÃ XEM</span>` : (isDirect ? `<span class="badge-status direct">TRỰC TIẾP</span>` : "")}
+                </span>
               </div>
               <span class="card-poster-play">▶ ${isDirect ? "Phát ngay" : (done ? "Xem lại" : "Xem ngay")}</span>
             </div>
@@ -1776,6 +1887,7 @@
           <div class="card-body">
             <div class="card-title" title="${escapeXml(movie.title)}">${escapeXml(movie.title)}</div>
             <div class="card-note">${escapeXml(movie.note || (movie.url ? (isDirect ? "Phát trực tiếp trong Rạp Nhà" : "Mở trên trình duyệt") : "Chưa có link phim"))}</div>
+            ${(movie.tags && movie.tags.length) ? `<div class="card-tags">${movie.tags.map(t => `<span class="tag-pill" data-action="filter-tag" data-tag="${escapeXml(t)}">#${escapeXml(t)}</span>`).join("")}</div>` : ""}
             <div class="card-actions">
               <a
                 class="btn btn-watch-sm"
@@ -1801,8 +1913,12 @@
                 aria-label="Lùi 1 tập"
               >−1</button>
             </div>
-            <div class="card-sub-actions">
+            <div class="card-sub-actions three" style="margin-bottom:6px;">
+              <button type="button" class="btn-star ${movie.starred ? "active" : ""}" data-action="toggle-star" data-id="${escapeXml(movie.id)}" title="Gắn sao yêu thích">${movie.starred ? "★" : "☆"} Sao</button>
+              <button type="button" class="btn-watched ${done ? "active" : ""}" data-action="toggle-watched" data-id="${escapeXml(movie.id)}" title="Đánh dấu đã xem">${done ? "✓ Đã xem" : "○ Đã xem"}</button>
               <button type="button" data-action="edit" data-id="${escapeXml(movie.id)}">✎ Sửa</button>
+            </div>
+            <div class="card-sub-actions" style="grid-template-columns: 1fr;">
               <button type="button" class="del" data-action="delete" data-id="${escapeXml(movie.id)}">✕ Xoá</button>
             </div>
           </div>
@@ -1817,6 +1933,21 @@
         frag.appendChild(card);
       });
       grid.appendChild(frag);
+    }
+
+    function renderTagFilters() {
+      const row = document.getElementById("tagFilterRow");
+      const tags = getAllTags();
+      if (tags.length === 0) {
+        row.style.display = "none";
+        row.innerHTML = "";
+        return;
+      }
+      row.style.display = "flex";
+      row.innerHTML =
+        `<span style="font-size:13px; color:#b3b3b3; font-weight:700;">Tags:</span>` +
+        `<button class="chip tag-chip ${!state.activeTag ? "active" : ""}" type="button" data-tag-filter="">Tất cả tag</button>` +
+        tags.map(t => `<button class="chip tag-chip ${state.activeTag === t ? "active" : ""}" type="button" data-tag-filter="${escapeXml(t)}">#${escapeXml(t)}</button>`).join("");
     }
 
     function renderFilterChips() {
@@ -1834,6 +1965,7 @@
 
     function renderAll(restoreFocusSelector) {
       renderFilterChips();
+      renderTagFilters();
       renderHero();
       renderGrid();
       renderOpenModeText();
@@ -1849,6 +1981,30 @@
     /* =====================================================================
        6) THAO TÁC PHIM & MODAL (ĐÃ SỬA LỖI NÚT THÊM MỚI)
     ===================================================================== */
+    function toggleStar(id) {
+      const movie = state.movies.find((m) => m.id === id);
+      if (!movie) return;
+      movie.starred = !movie.starred;
+      movie.updatedAt = Date.now();
+      saveMovies();
+      renderAll();
+      showToast(movie.starred ? `★ Đã gắn sao: ${movie.title}` : `Đã bỏ sao: ${movie.title}`);
+    }
+
+    function toggleWatched(id) {
+      const movie = state.movies.find((m) => m.id === id);
+      if (!movie) return;
+      const nowDone = !isCompleted(movie);
+      movie.watched = nowDone;
+      if (!nowDone && movie.totalEpisodes > 0 && movie.episode >= movie.totalEpisodes) {
+        movie.episode = Math.max(0, movie.totalEpisodes - 1);
+      }
+      movie.updatedAt = Date.now();
+      saveMovies();
+      renderAll();
+      showToast(nowDone ? `✓ Đã đánh dấu đã xem: ${movie.title}` : `Đã chuyển về đang xem: ${movie.title}`);
+    }
+
     function changeEpisode(id, delta) {
       const movie = state.movies.find((m) => m.id === id);
       if (!movie) return;
@@ -1895,7 +2051,10 @@
         document.getElementById("fieldPoster").value = movie.poster;
         document.getElementById("fieldEpisode").value = movie.episode;
         document.getElementById("fieldTotal").value = movie.totalEpisodes;
+        document.getElementById("fieldTags").value = (movie.tags || []).join(", ");
         document.getElementById("fieldNote").value = movie.note;
+        document.getElementById("fieldStarred").checked = Boolean(movie.starred);
+        document.getElementById("fieldWatched").checked = Boolean(movie.watched);
         document.getElementById("fieldForceEmbed").checked = Boolean(movie.forceEmbed);
       } else {
         titleEl.textContent = "Thêm phim mới";
@@ -1905,7 +2064,10 @@
         document.getElementById("fieldPoster").value = "";
         document.getElementById("fieldEpisode").value = "1";
         document.getElementById("fieldTotal").value = "0";
+        document.getElementById("fieldTags").value = "";
         document.getElementById("fieldNote").value = "";
+        document.getElementById("fieldStarred").checked = false;
+        document.getElementById("fieldWatched").checked = false;
         document.getElementById("fieldForceEmbed").checked = false;
       }
 
@@ -1926,7 +2088,10 @@
       const poster = sanitizeUrl(document.getElementById("fieldPoster").value);
       const episode = Math.max(0, parseInt(document.getElementById("fieldEpisode").value, 10) || 0);
       const totalEpisodes = Math.max(0, parseInt(document.getElementById("fieldTotal").value, 10) || 0);
+      const tags = parseTags(document.getElementById("fieldTags").value);
       const note = document.getElementById("fieldNote").value.trim();
+      const starred = document.getElementById("fieldStarred").checked;
+      const watched = document.getElementById("fieldWatched").checked;
       const forceEmbed = document.getElementById("fieldForceEmbed").checked;
 
       if (!title) {
@@ -1948,7 +2113,10 @@
           movie.poster = poster;
           movie.episode = episode;
           movie.totalEpisodes = totalEpisodes;
+          movie.tags = tags;
           movie.note = note;
+          movie.starred = starred;
+          movie.watched = watched;
           movie.forceEmbed = forceEmbed;
           movie.updatedAt = Date.now();
           state.selectedId = movie.id;
@@ -1962,7 +2130,10 @@
           poster,
           episode,
           totalEpisodes,
+          tags,
           note,
+          starred,
+          watched,
           forceEmbed,
           updatedAt: Date.now()
         };
@@ -2217,6 +2388,14 @@
       } else if (action === "edit") {
         const movie = state.movies.find((m) => m.id === id);
         if (movie) openMovieModal(movie);
+      } else if (action === "toggle-star") {
+        toggleStar(id);
+      } else if (action === "toggle-watched") {
+        toggleWatched(id);
+      } else if (action === "filter-tag") {
+        const tag = trigger.dataset.tag || "";
+        state.activeTag = state.activeTag === tag ? "" : tag;
+        renderAll();
       } else if (action === "delete") {
         openDeleteModal(id);
       }
@@ -2232,6 +2411,18 @@
       changeEpisode(e.currentTarget.dataset.movieId, 1);
     });
 
+    document.getElementById("heroStarBtn").addEventListener("click", (e) => {
+      toggleStar(e.currentTarget.dataset.movieId);
+    });
+    document.getElementById("heroWatchedBtn").addEventListener("click", (e) => {
+      toggleWatched(e.currentTarget.dataset.movieId);
+    });
+    document.getElementById("tagFilterRow").addEventListener("click", (e) => {
+      const btn = e.target.closest("[data-tag-filter]");
+      if (!btn) return;
+      state.activeTag = btn.dataset.tagFilter || "";
+      renderAll();
+    });
     document.getElementById("heroEditBtn").addEventListener("click", (e) => {
       const movie = state.movies.find((m) => m.id === e.currentTarget.dataset.movieId);
       if (movie) openMovieModal(movie);
