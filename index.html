@@ -1462,14 +1462,14 @@
       }, PLAYBACK_SYNC_DELAY_MS);
     }
 
-    async function pushToCloud() {
+    async function pushToCloud(useKeepAlive) {
       if (!cloudReady()) return;
       const pass = getAppPass() || promptAppPass(false);
       if (!pass) {
         setSyncStatus("Cần mã PIN", "Bấm 'Đồng bộ ngay' trong Cài đặt để nhập mã PIN.", "error");
         return;
       }
-      setSyncStatus("Đang đồng bộ…", "Đang lưu lên Cloudflare KV…", "busy");
+      if (!useKeepAlive) setSyncStatus("Đang đồng bộ…", "Đang lưu lên Cloudflare KV…", "busy");
       const savedAt = Date.now();
       let progress = {};
       try { progress = JSON.parse(safeGetStorage(PROGRESS_KEY)) || {}; } catch (e) {}
@@ -1487,7 +1487,8 @@
             "Content-Type": "application/json",
             "X-App-Pass": pass
           },
-          body: JSON.stringify(payload)
+          body: JSON.stringify(payload),
+          keepalive: Boolean(useKeepAlive)
         });
         if (res.status === 401) {
           setSyncStatus("Sai mã PIN", "Mật khẩu đồng bộ không đúng. Bấm 'Đổi mã PIN' để nhập lại.", "error");
@@ -1507,7 +1508,7 @@
         setSyncStatus("Chưa bật", "Chưa dán URL Cloudflare Worker vào CLOUD_SYNC.url.", "");
         return;
       }
-      const pass = isStartup ? getAppPass() : (getAppPass() || promptAppPass(false));
+      const pass = getAppPass() || promptAppPass(false);
       if (!pass) {
         setSyncStatus("Cần mã PIN", "Bấm 'Đồng bộ ngay' trong Cài đặt để nhập mã PIN.", "");
         return;
@@ -1629,6 +1630,25 @@
       state.movies = defaults;
       safeSetStorage(STORAGE_KEY, JSON.stringify(state.movies));
     }
+
+    function flushPendingSync() {
+      let flushed = false;
+      if (moviePushTimer) {
+        window.clearTimeout(moviePushTimer);
+        moviePushTimer = null;
+        flushed = true;
+      }
+      if (playbackPushTimer) {
+        window.clearTimeout(playbackPushTimer);
+        playbackPushTimer = null;
+        flushed = true;
+      }
+      if (flushed) pushToCloud(true);
+    }
+    document.addEventListener("visibilitychange", () => {
+      if (document.visibilityState === "hidden") flushPendingSync();
+    });
+    window.addEventListener("pagehide", flushPendingSync);
 
     function saveMovies() {
       const ok = safeSetStorage(STORAGE_KEY, JSON.stringify(state.movies));
