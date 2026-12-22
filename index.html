@@ -2238,7 +2238,7 @@
       if (window.CSS && typeof window.CSS.escape === "function") {
         return window.CSS.escape(str);
       }
-      return String(str).replace(/["\]/g, "\$&");
+      return String(str).replace(/["\\]/g, "\\$&");
     }
 
     function openMovieModal(movie) {
