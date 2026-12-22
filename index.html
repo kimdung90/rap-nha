@@ -949,7 +949,6 @@
       }
     }
 
-
     .card-tags {
       display: flex;
       flex-wrap: wrap;
@@ -1025,7 +1024,7 @@
     <div class="brand">
       <span class="brand-logo">RẠP NHÀ</span>
       <span class="brand-badge">Mi Box TV</span>
-      <span id="syncStatusBadge" class="sync-badge" title="Trạng thái đồng bộ cloud">☁ Đang kiểm tra…</span>
+      <span id="syncStatusBadge" class="sync-badge" title="Trạng thái đồng bộ Cloudflare KV">☁ Đang kiểm tra…</span>
     </div>
 
     <div class="topbar-actions">
@@ -1241,10 +1240,13 @@
 
         <div class="settings-box">
           <div class="settings-box-text">
-            <strong>Đồng bộ Cloud (PC ⇄ Mi Box TV)</strong>
+            <strong>Đồng bộ Cloud (Cloudflare KV)</strong>
             <span id="syncHelpText">Đang kiểm tra kết nối cloud…</span>
           </div>
-          <button id="btnSyncNow" class="btn btn-secondary" type="button">Đồng bộ ngay</button>
+          <div class="settings-actions">
+            <button id="btnChangePin" class="btn btn-ghost" type="button">Đổi mã PIN</button>
+            <button id="btnSyncNow" class="btn btn-secondary" type="button">Đồng bộ ngay</button>
+          </div>
         </div>
 
         <div class="settings-box">
@@ -1379,27 +1381,42 @@
     }
 
     /* =====================================================================
-       2b) ĐỒNG BỘ CLOUD (JSONBin.io) — dùng chung dữ liệu PC & Mi Box TV
-       Hướng dẫn thiết lập chi tiết: xem file HUONG_DAN_DONG_BO.md đi kèm.
-       Chỉ cần sửa 2 dòng binId/apiKey bên dưới rồi tải file này lên lại
-       GitHub Pages — không cần gõ gì thêm trên Mi Box TV.
+       2b) ĐỒNG BỘ CLOUD (Cloudflare Worker + KV) — dùng chung PC & Mi Box TV
+       - Không lộ mật khẩu/API key trong file HTML trên GitHub Pages.
+       - Chỉ cần nhập mã PIN (APP_PASS) 1 lần trên mỗi máy.
     ===================================================================== */
     const CLOUD_SYNC = {
       enabled: true,
-      endpoint: "https://api.jsonbin.io/v3/b",
-      binId: "6b29ea9a20bef432c73e1ceb",      // Bin ID lấy từ jsonbin.io sau khi tạo bin
-      apiKey: "$2a$10$NzhG/Fab9dJ86w9HEsaGgeMpttXddLQMVXA5CKqZmLO.VFt9cEqea"  // X-Master-Key lấy từ trang API Keys của jsonbin.io
+      url: "https://rap-nha-sync.meomeo-7777.workers.dev"
     };
     const SYNC_META_KEY = "rap_nha_sync_meta_v1";
-    const PLAYBACK_SYNC_DELAY_MS = 45000; // gộp các lần lưu mốc xem lại, đỡ tốn lượt gọi API miễn phí
+    const APP_PASS_KEY = "rap_nha_app_pass_v1";
+    const PLAYBACK_SYNC_DELAY_MS = 300000; // 5 phút mới gộp đẩy mốc xem 1 lần
     const MOVIE_SYNC_DELAY_MS = 1500;
 
+    function getAppPass() {
+      return safeGetStorage(APP_PASS_KEY) || "";
+    }
+
+    function promptAppPass(forceAsk) {
+      let pass = getAppPass();
+      if (!pass || forceAsk) {
+        const input = window.prompt(
+          forceAsk
+            ? "Mật khẩu đồng bộ chưa đúng. Vui lòng nhập lại mã PIN Rạp Nhà:"
+            : "Nhập mã PIN đồng bộ Rạp Nhà (chỉ cần nhập 1 lần trên máy này):",
+          pass
+        );
+        if (input !== null && input.trim() !== "") {
+          pass = input.trim();
+          safeSetStorage(APP_PASS_KEY, pass);
+        }
+      }
+      return pass;
+    }
+
     function cloudReady() {
-      return Boolean(
-        CLOUD_SYNC.enabled &&
-        CLOUD_SYNC.binId && CLOUD_SYNC.binId.indexOf("DAN_") !== 0 &&
-        CLOUD_SYNC.apiKey && CLOUD_SYNC.apiKey.indexOf("DAN_") !== 0
-      );
+      return Boolean(CLOUD_SYNC.enabled && CLOUD_SYNC.url && !CLOUD_SYNC.url.includes("TEN-CUA-BAN"));
     }
 
     function getSyncMeta() {
@@ -1429,7 +1446,7 @@
     let moviePushTimer = null;
     function scheduleCloudPush(immediate) {
       if (!cloudReady()) {
-        setSyncStatus("Chưa bật", "Chưa cấu hình Bin ID / API Key. Xem HUONG_DAN_DONG_BO.md để bật đồng bộ.", "");
+        setSyncStatus("Chưa bật", "Chưa dán URL Cloudflare Worker vào CLOUD_SYNC.url.", "");
         return;
       }
       window.clearTimeout(moviePushTimer);
@@ -1447,7 +1464,12 @@
 
     async function pushToCloud() {
       if (!cloudReady()) return;
-      setSyncStatus("Đang đồng bộ…", "Đang lưu lên cloud…", "busy");
+      const pass = getAppPass() || promptAppPass(false);
+      if (!pass) {
+        setSyncStatus("Cần mã PIN", "Bấm 'Đồng bộ ngay' trong Cài đặt để nhập mã PIN.", "error");
+        return;
+      }
+      setSyncStatus("Đang đồng bộ…", "Đang lưu lên Cloudflare KV…", "busy");
       const savedAt = Date.now();
       let progress = {};
       try { progress = JSON.parse(safeGetStorage(PROGRESS_KEY)) || {}; } catch (e) {}
@@ -1459,48 +1481,57 @@
         savedAt: savedAt
       };
       try {
-        const res = await fetch(`${CLOUD_SYNC.endpoint}/${CLOUD_SYNC.binId}`, {
+        const res = await fetch(CLOUD_SYNC.url, {
           method: "PUT",
           headers: {
             "Content-Type": "application/json",
-            "X-Master-Key": CLOUD_SYNC.apiKey
+            "X-App-Pass": pass
           },
           body: JSON.stringify(payload)
         });
+        if (res.status === 401) {
+          setSyncStatus("Sai mã PIN", "Mật khẩu đồng bộ không đúng. Bấm 'Đổi mã PIN' để nhập lại.", "error");
+          showToast("Sai mã PIN đồng bộ!", true);
+          return;
+        }
         if (!res.ok) throw new Error("HTTP " + res.status);
         setSyncMeta({ knownCloudVersion: savedAt });
-        setSyncStatus("Đã đồng bộ ✓", "Đã đồng bộ xong. Dữ liệu dùng chung cho PC & Mi Box TV.", "ok");
+        setSyncStatus("Đã đồng bộ ✓", "Đã lưu an toàn trên Cloudflare KV (dùng chung PC & Mi Box TV).", "ok");
       } catch (e) {
-        setSyncStatus("Lỗi đồng bộ", "Không đẩy được dữ liệu lên cloud (kiểm tra mạng hoặc Bin ID/API Key). Dữ liệu vẫn an toàn trên máy này.", "error");
+        setSyncStatus("Lỗi đồng bộ", "Không đẩy được dữ liệu lên Cloudflare Worker. Dữ liệu vẫn lưu tạm trên máy này.", "error");
       }
     }
 
     async function pullFromCloud(isStartup) {
       if (!cloudReady()) {
-        setSyncStatus("Chưa bật", "Chưa cấu hình Bin ID / API Key. Xem HUONG_DAN_DONG_BO.md để bật đồng bộ.", "");
+        setSyncStatus("Chưa bật", "Chưa dán URL Cloudflare Worker vào CLOUD_SYNC.url.", "");
         return;
       }
-      setSyncStatus(isStartup ? "Đang kiểm tra…" : "Đang tải…", "Đang kiểm tra dữ liệu mới nhất trên cloud…", "busy");
+      const pass = isStartup ? getAppPass() : (getAppPass() || promptAppPass(false));
+      if (!pass) {
+        setSyncStatus("Cần mã PIN", "Bấm 'Đồng bộ ngay' trong Cài đặt để nhập mã PIN.", "");
+        return;
+      }
+      setSyncStatus(isStartup ? "Đang kiểm tra…" : "Đang tải…", "Đang kiểm tra dữ liệu mới nhất trên Cloudflare KV…", "busy");
       try {
-        const res = await fetch(`${CLOUD_SYNC.endpoint}/${CLOUD_SYNC.binId}/latest`, {
-          headers: { "X-Master-Key": CLOUD_SYNC.apiKey }
+        const res = await fetch(CLOUD_SYNC.url, {
+          headers: { "X-App-Pass": pass }
         });
-        if (res.status === 404) {
-          await pushToCloud();
+        if (res.status === 401) {
+          if (!isStartup) promptAppPass(true);
+          setSyncStatus("Sai mã PIN", "Mật khẩu đồng bộ không đúng.", "error");
           return;
         }
         if (!res.ok) throw new Error("HTTP " + res.status);
-        const json = await res.json();
-        const cloud = json && json.record;
-        if (!cloud || !Array.isArray(cloud.movies)) {
-          // Bin còn trống (mới tạo) -> đẩy dữ liệu hiện có trên máy này lên để khởi tạo
+        const cloud = await res.json();
+        if (!cloud || cloud.empty || !Array.isArray(cloud.movies)) {
           await pushToCloud();
           return;
         }
         const meta = getSyncMeta();
         const knownVersion = meta.knownCloudVersion || 0;
         if ((cloud.savedAt || 0) > knownVersion) {
-          window.clearTimeout(moviePushTimer); // huỷ lần đẩy đang chờ để không ghi đè dữ liệu mới vừa tải về
+          window.clearTimeout(moviePushTimer);
           state.movies = cloud.movies.map((m, idx) => normalizeMovie(m, idx));
           state.deletedIds = Array.isArray(cloud.deletedIds) ? cloud.deletedIds.map(String) : [];
           if (cloud.prefs) state.openInNewTab = Boolean(cloud.prefs.openInNewTab);
@@ -1512,13 +1543,13 @@
           }
           setSyncMeta({ knownCloudVersion: cloud.savedAt });
           renderAll();
-          setSyncStatus("Đã đồng bộ ✓", "Đã tải dữ liệu mới nhất từ cloud.", "ok");
-          if (!isStartup) showToast("Đã cập nhật danh sách mới nhất từ cloud.");
+          setSyncStatus("Đã đồng bộ ✓", "Đã tải dữ liệu mới nhất từ Cloudflare KV.", "ok");
+          if (!isStartup) showToast("Đã cập nhật danh sách mới nhất từ Cloudflare KV.");
         } else {
           setSyncStatus("Đã đồng bộ ✓", "Dữ liệu trên máy này đã là mới nhất.", "ok");
         }
       } catch (e) {
-        setSyncStatus("Ngoại tuyến", "Không kết nối được cloud — đang dùng dữ liệu lưu trên máy này.", "error");
+        setSyncStatus("Ngoại tuyến", "Không kết nối được Worker — đang dùng dữ liệu lưu trên máy này.", "error");
       }
     }
 
@@ -1586,7 +1617,7 @@
               }
             });
             if (addedCount > 0) {
-              saveMovies();
+              safeSetStorage(STORAGE_KEY, JSON.stringify(state.movies));
               window.setTimeout(() => {
                 showToast(`Đã tự thêm ${addedCount} phim mới từ danh sách mặc định!`);
               }, 350);
@@ -1596,7 +1627,7 @@
         } catch (e) {}
       }
       state.movies = defaults;
-      saveMovies();
+      safeSetStorage(STORAGE_KEY, JSON.stringify(state.movies));
     }
 
     function saveMovies() {
@@ -2151,7 +2182,7 @@
     }
 
     /* =====================================================================
-       6) THAO TÁC PHIM & MODAL (ĐÃ SỬA LỖI NÚT THÊM MỚI)
+       6) THAO TÁC PHIM & MODAL
     ===================================================================== */
     function toggleStar(id) {
       const movie = state.movies.find((m) => m.id === id);
@@ -2207,7 +2238,7 @@
       if (window.CSS && typeof window.CSS.escape === "function") {
         return window.CSS.escape(str);
       }
-      return String(str).replace(/["\\]/g, "\\$&");
+      return String(str).replace(/["\]/g, "\$&");
     }
 
     function openMovieModal(movie) {
@@ -2311,7 +2342,6 @@
         };
         state.movies.unshift(newMovie);
         state.selectedId = newMovie.id;
-        // Nếu đang ở bộ lọc "Đã xem xong" thì tự chuyển về "Tất cả" để thấy phim mới
         if (state.filter === "done" && !isCompleted(newMovie)) {
           state.filter = "all";
         }
@@ -2470,7 +2500,6 @@
       const tag = (e.target && e.target.tagName) ? e.target.tagName.toLowerCase() : "";
       const isTextInput = tag === "input" || tag === "textarea";
 
-      // Bật chế độ TV (ẩn con trỏ chuột trên web) khi bấm phím mũi tên
       if (["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"].includes(key) || [37, 38, 39, 40].includes(code)) {
         document.body.classList.add("tv-mode");
       }
@@ -2505,7 +2534,6 @@
       }
     }
 
-    // Nếu người dùng thực sự di chuyển chuột trên máy tính thì hiện lại con trỏ
     document.addEventListener("mousemove", () => {
       document.body.classList.remove("tv-mode");
     });
@@ -2535,7 +2563,8 @@
       }
       movie.updatedAt = Date.now();
       state.selectedId = movie.id;
-      saveMovies();
+      // Chỉ lưu localStorage khi bấm Xem để không tốn lượt ghi lên cloud
+      safeSetStorage(STORAGE_KEY, JSON.stringify(state.movies));
 
       const type = detectPlayableType(movie);
       if (type === "youtube" || type === "m3u8" || type === "video" || type === "iframe") {
@@ -2695,6 +2724,14 @@
     document.getElementById("settingsModalClose").addEventListener("click", closeSettingsModal);
     document.getElementById("btnCloseSettings").addEventListener("click", closeSettingsModal);
 
+    document.getElementById("btnChangePin").addEventListener("click", () => {
+      const updated = promptAppPass(true);
+      if (updated) {
+        showToast("Đã cập nhật mã PIN đồng bộ.");
+        pullFromCloud(false);
+      }
+    });
+
     document.getElementById("btnSyncNow").addEventListener("click", () => {
       pullFromCloud(false);
     });
@@ -2772,7 +2809,7 @@
     loadState();
     renderAll();
     window.setTimeout(focusFirstMovie, 120);
-    pullFromCloud(true); // kiểm tra dữ liệu mới nhất từ cloud, không chặn giao diện ban đầu
+    pullFromCloud(true);
   </script>
 </body>
 </html>
