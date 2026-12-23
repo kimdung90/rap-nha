@@ -803,6 +803,19 @@
       flex-direction: column;
       gap: 15px;
       overflow-y: auto;
+      flex: 1 1 auto;
+      min-height: 0;
+    }
+
+    /* Modal nào bọc nội dung trong <form> (vd. #movieForm) cần chính <form>
+       cũng co giãn được như một flex item + chuyển layout cột xuống bên trong,
+       nếu không .modal-body bên trong form sẽ không bao giờ co lại/cuộn được */
+    .modal > form {
+      display: flex;
+      flex-direction: column;
+      flex: 1 1 auto;
+      min-height: 0;
+      overflow: hidden;
     }
 
     .form-group {
@@ -815,6 +828,39 @@
       display: grid;
       grid-template-columns: 1fr 1fr;
       gap: 14px;
+    }
+
+    .source-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      align-items: center;
+      background: rgba(255, 255, 255, 0.04);
+      border: 1px solid rgba(255, 255, 255, 0.1);
+      border-radius: 10px;
+      padding: 8px;
+    }
+
+    .source-row .source-from,
+    .source-row .source-to {
+      width: 84px;
+      flex: 0 0 auto;
+    }
+
+    .source-row .source-url {
+      flex: 1 1 200px;
+      min-width: 0;
+    }
+
+    .source-row .source-remove {
+      flex: 0 0 auto;
+      width: 36px;
+      height: 36px;
+      border-radius: 50%;
+      background: rgba(255, 255, 255, 0.14);
+      color: #fff;
+      font-size: 15px;
+      line-height: 1;
     }
 
     .form-label {
@@ -1159,6 +1205,13 @@
             <input id="fieldForceEmbed" type="checkbox" />
             <span class="form-label" style="font-weight:600; font-size:13px;">Thử nhúng trực tiếp bằng khung iframe (chỉ hoạt động nếu web gốc cho phép)</span>
           </label>
+
+          <div class="form-group">
+            <label class="form-label">Nhiều nguồn khác nhau theo tập (tuỳ chọn)</label>
+            <span class="form-hint">Dùng khi 1 phim bộ phải ghép link từ nhiều web mới đủ tập. Ví dụ: Tập 1–20 dùng link A, Tập 21–40 dùng link B. Tập nào không khớp dòng nào bên dưới sẽ tự dùng Link phim ở trên.</span>
+            <div id="sourceRows" style="display:flex; flex-direction:column; gap:8px; margin-top:4px;"></div>
+            <button id="btnAddSourceRow" type="button" class="btn btn-ghost" style="align-self:flex-start; margin-top:4px;">+ Thêm nguồn khác</button>
+          </div>
 
           <div class="form-group">
             <label class="form-label" for="fieldPoster">Link ảnh poster (tuỳ chọn)</label>
@@ -1559,6 +1612,7 @@
         id: String(m.id || "movie-" + idx + "-" + Date.now()),
         title: String(m.title || "Chưa đặt tên"),
         url: sanitizeUrl(m.url || ""),
+        sources: normalizeSources(m.sources),
         poster: sanitizeUrl(m.poster || ""),
         episode: Math.max(0, parseInt(m.episode, 10) || 0),
         totalEpisodes: Math.max(0, parseInt(m.totalEpisodes, 10) || 0),
@@ -1677,9 +1731,10 @@
       return null;
     }
 
-    function detectPlayableType(movie) {
-      if (!movie || !movie.url) return "none";
-      const u = movie.url.trim();
+    function detectPlayableType(movie, urlOverride) {
+      const rawUrl = urlOverride || (movie && currentUrl(movie)) || "";
+      if (!rawUrl) return "none";
+      const u = rawUrl.trim();
       const lower = u.toLowerCase().split("?")[0].split("#")[0];
       if (getYouTubeEmbedUrl(u)) return "youtube";
       if (lower.endsWith(".m3u8")) return "m3u8";
@@ -1760,20 +1815,21 @@
     }
 
     function openPlayerModal(movie) {
-      const type = detectPlayableType(movie);
+      const playUrl = currentUrl(movie);
+      const type = detectPlayableType(movie, playUrl);
       lastFocusedBeforeModal = document.activeElement;
       state.playingId = movie.id;
 
       const modal = document.getElementById("playerModal");
       const stage = document.getElementById("playerStage");
       document.getElementById("playerModalTitle").textContent = `${movie.title} — ${episodeLabel(movie)}`;
-      document.getElementById("playerOpenExternal").href = movie.url;
+      document.getElementById("playerOpenExternal").href = playUrl;
       document.getElementById("playerOpenExternal").target = state.openInNewTab ? "_blank" : "_self";
 
       destroyPlayerStage();
 
       if (type === "youtube") {
-        const embedUrl = getYouTubeEmbedUrl(movie.url);
+        const embedUrl = getYouTubeEmbedUrl(playUrl);
         const iframe = document.createElement("iframe");
         iframe.src = embedUrl;
         iframe.allow = "accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; fullscreen";
@@ -1791,21 +1847,21 @@
 
         if (window.Hls && window.Hls.isSupported()) {
           activeHls = new window.Hls();
-          activeHls.loadSource(movie.url);
+          activeHls.loadSource(playUrl);
           activeHls.attachMedia(video);
           activeHls.on(window.Hls.Events.MANIFEST_PARSED, () => {
             video.play().catch(() => {});
           });
         } else if (video.canPlayType("application/vnd.apple.mpegurl")) {
-          video.src = movie.url;
+          video.src = playUrl;
           video.play().catch(() => {});
         } else {
-          video.src = movie.url;
+          video.src = playUrl;
         }
         document.getElementById("playerHint").textContent = "Đang phát HLS (.m3u8) • Tự lưu & tiếp tục vị trí đang xem.";
       } else if (type === "video") {
         const video = document.createElement("video");
-        video.src = movie.url;
+        video.src = playUrl;
         video.controls = true;
         video.autoplay = true;
         video.playsInline = true;
@@ -1815,7 +1871,7 @@
         document.getElementById("playerHint").textContent = "Đang phát video trực tiếp • Tự lưu & tiếp tục vị trí đang xem.";
       } else if (type === "iframe") {
         const iframe = document.createElement("iframe");
-        iframe.src = movie.url;
+        iframe.src = playUrl;
         iframe.allowFullscreen = true;
         stage.appendChild(iframe);
         document.getElementById("playerHint").textContent = "Nếu màn hình trắng/từ chối kết nối, bấm 'Mở link gốc'.";
@@ -1859,6 +1915,39 @@
         return "https://" + trimmed;
       }
       return "";
+    }
+
+    function normalizeSources(list) {
+      if (!Array.isArray(list)) return [];
+      return list
+        .map((s) => {
+          const from = Math.max(1, parseInt(s && s.from, 10) || 1);
+          const toRaw = parseInt(s && s.to, 10) || 0;
+          const to = toRaw >= from ? toRaw : 0; // 0 = không giới hạn (đến hết)
+          const url = sanitizeUrl((s && s.url) || "");
+          return { from, to, url };
+        })
+        .filter((s) => Boolean(s.url))
+        .sort((a, b) => a.from - b.from);
+    }
+
+    // Trả về link đúng cho 1 tập cụ thể: ưu tiên nguồn khớp khoảng tập trong
+    // movie.sources, nếu không khớp nguồn nào thì dùng movie.url làm mặc định.
+    function resolveEpisodeUrl(movie, episodeNum) {
+      if (!movie) return "";
+      const ep = Math.max(1, parseInt(episodeNum, 10) || 1);
+      const sources = Array.isArray(movie.sources) ? movie.sources : [];
+      for (let i = 0; i < sources.length; i++) {
+        const s = sources[i];
+        const to = s.to > 0 ? s.to : Infinity;
+        if (ep >= s.from && ep <= to && s.url) return s.url;
+      }
+      return movie.url || "";
+    }
+
+    // Link sẽ dùng "ngay bây giờ" cho 1 phim, dựa trên tập đang xem hiện tại
+    function currentUrl(movie) {
+      return resolveEpisodeUrl(movie, (movie && movie.episode) || 1);
     }
 
     function escapeXml(str) {
@@ -2015,7 +2104,8 @@
       heroBg.alt = movie.title;
 
       const done = isCompleted(movie);
-      const playType = detectPlayableType(movie);
+      const heroUrl = currentUrl(movie);
+      const playType = detectPlayableType(movie, heroUrl);
       const isDirect = playType === "youtube" || playType === "m3u8" || playType === "video" || playType === "iframe";
 
       document.getElementById("heroEyebrow").textContent = done ? "✓ Đã hoàn thành" : "● Đang xem dở";
@@ -2031,7 +2121,7 @@
       document.getElementById("heroNote").textContent = movie.note || "Bấm OK để xem ngay";
 
       const watchBtn = document.getElementById("heroWatchBtn");
-      watchBtn.href = movie.url || "#";
+      watchBtn.href = heroUrl || "#";
       watchBtn.target = state.openInNewTab ? "_blank" : "_self";
       watchBtn.textContent = isDirect ? "▶ Phát trực tiếp" : (done ? "↺ Xem lại" : `▶ Xem tập ${movie.episode}`);
       watchBtn.dataset.movieId = movie.id;
@@ -2075,7 +2165,8 @@
         const pct = progressPercent(movie);
         const posterSrc = movie.poster || makeFallbackPoster(movie.title, movie.id);
         const target = state.openInNewTab ? "_blank" : "_self";
-        const playType = detectPlayableType(movie);
+        const cardUrl = currentUrl(movie);
+        const playType = detectPlayableType(movie, cardUrl);
         const isDirect = playType === "youtube" || playType === "m3u8" || playType === "video" || playType === "iframe";
 
         const card = document.createElement("article");
@@ -2085,7 +2176,7 @@
         card.innerHTML = `
           <a
             class="card-poster-link"
-            href="${escapeXml(movie.url || "#")}"
+            href="${escapeXml(cardUrl || "#")}"
             target="${target}"
             rel="noopener noreferrer"
             data-action="watch"
@@ -2109,12 +2200,12 @@
           </div>
           <div class="card-body">
             <div class="card-title" title="${escapeXml(movie.title)}">${escapeXml(movie.title)}</div>
-            <div class="card-note">${escapeXml(movie.note || (movie.url ? (isDirect ? "Phát trực tiếp trong Rạp Nhà" : "Mở trên trình duyệt") : "Chưa có link phim"))}</div>
+            <div class="card-note">${escapeXml(movie.note || (cardUrl ? (isDirect ? "Phát trực tiếp trong Rạp Nhà" : "Mở trên trình duyệt") : "Chưa có link phim"))}</div>
             ${(movie.tags && movie.tags.length) ? `<div class="card-tags">${movie.tags.map(t => `<span class="tag-pill" data-action="filter-tag" data-tag="${escapeXml(t)}">#${escapeXml(t)}</span>`).join("")}</div>` : ""}
             <div class="card-actions">
               <a
                 class="btn btn-watch-sm"
-                href="${escapeXml(movie.url || "#")}"
+                href="${escapeXml(cardUrl || "#")}"
                 target="${target}"
                 rel="noopener noreferrer"
                 data-action="watch"
@@ -2243,13 +2334,19 @@
         return;
       }
 
+      const prevPlayUrl = currentUrl(movie);
       movie.episode = next;
       movie.updatedAt = Date.now();
       state.selectedId = movie.id;
       saveMovies();
       renderAll(`[data-action="${delta > 0 ? "inc" : "dec"}"][data-id="${cssEscape(id)}"]`);
       if (state.playingId === id) {
-        document.getElementById("playerModalTitle").textContent = `${movie.title} — ${episodeLabel(movie)}`;
+        if (currentUrl(movie) !== prevPlayUrl) {
+          // Tập mới chuyển sang 1 nguồn khác (link khác) → nạp lại trình phát
+          openPlayerModal(movie);
+        } else {
+          document.getElementById("playerModalTitle").textContent = `${movie.title} — ${episodeLabel(movie)}`;
+        }
       }
       showToast(`${movie.title}: ${episodeLabel(movie)}`);
     }
@@ -2260,6 +2357,44 @@
       }
       return String(str).replace(/["\\]/g, "\\$&");
     }
+
+    function createSourceRow(source) {
+      const row = document.createElement("div");
+      row.className = "source-row";
+      row.innerHTML = `
+        <input type="number" class="form-input source-from" placeholder="Từ tập" min="1" step="1" />
+        <input type="number" class="form-input source-to" placeholder="Đến tập" min="1" step="1" />
+        <input type="text" class="form-input source-url" inputmode="url" placeholder="https://... link của khoảng tập này" />
+        <button type="button" class="source-remove" aria-label="Xoá nguồn này">✕</button>
+      `;
+      if (source) {
+        row.querySelector(".source-from").value = source.from || "";
+        row.querySelector(".source-to").value = source.to || "";
+        row.querySelector(".source-url").value = source.url || "";
+      }
+      row.querySelector(".source-remove").addEventListener("click", () => row.remove());
+      return row;
+    }
+
+    function renderSourceRows(sources) {
+      const container = document.getElementById("sourceRows");
+      container.innerHTML = "";
+      (sources || []).forEach((s) => container.appendChild(createSourceRow(s)));
+    }
+
+    function collectSourceRows() {
+      const rows = Array.from(document.querySelectorAll("#sourceRows .source-row"));
+      const raw = rows.map((row) => ({
+        from: row.querySelector(".source-from").value,
+        to: row.querySelector(".source-to").value,
+        url: row.querySelector(".source-url").value
+      }));
+      return normalizeSources(raw);
+    }
+
+    document.getElementById("btnAddSourceRow").addEventListener("click", () => {
+      document.getElementById("sourceRows").appendChild(createSourceRow(null));
+    });
 
     function openMovieModal(movie) {
       lastFocusedBeforeModal = document.activeElement;
@@ -2279,6 +2414,7 @@
         document.getElementById("fieldStarred").checked = Boolean(movie.starred);
         document.getElementById("fieldWatched").checked = Boolean(movie.watched);
         document.getElementById("fieldForceEmbed").checked = Boolean(movie.forceEmbed);
+        renderSourceRows(movie.sources || []);
       } else {
         titleEl.textContent = "Thêm phim mới";
         document.getElementById("fieldId").value = "";
@@ -2292,6 +2428,7 @@
         document.getElementById("fieldStarred").checked = false;
         document.getElementById("fieldWatched").checked = false;
         document.getElementById("fieldForceEmbed").checked = false;
+        renderSourceRows([]);
       }
 
       modal.classList.add("open");
@@ -2316,6 +2453,7 @@
       const starred = document.getElementById("fieldStarred").checked;
       const watched = document.getElementById("fieldWatched").checked;
       const forceEmbed = document.getElementById("fieldForceEmbed").checked;
+      const sources = collectSourceRows();
 
       if (!title) {
         showToast("Vui lòng nhập tên phim.", true);
@@ -2333,6 +2471,7 @@
         if (movie) {
           movie.title = title;
           movie.url = url;
+          movie.sources = sources;
           movie.poster = poster;
           movie.episode = episode;
           movie.totalEpisodes = totalEpisodes;
@@ -2350,6 +2489,7 @@
           id: "movie-" + Date.now(),
           title,
           url,
+          sources,
           poster,
           episode,
           totalEpisodes,
@@ -2576,7 +2716,7 @@
     });
 
     function triggerWatchMovie(e, movie) {
-      if (!movie || !movie.url) {
+      if (!movie || !currentUrl(movie)) {
         e.preventDefault();
         showToast("Phim này chưa có link. Hãy bấm Sửa để thêm link.", true);
         return;
