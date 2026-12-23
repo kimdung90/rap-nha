@@ -748,6 +748,59 @@
       background: #000;
     }
 
+    .player-stage iframe {
+      transition: transform 0.12s ease-out;
+      transform-origin: center center;
+    }
+
+    .frame-fit-controls {
+      position: absolute;
+      right: 14px;
+      bottom: 14px;
+      background: rgba(10, 10, 10, 0.86);
+      border: 1px solid rgba(255, 255, 255, 0.15);
+      border-radius: 12px;
+      padding: 10px;
+      display: none;
+      flex-direction: column;
+      align-items: stretch;
+      gap: 6px;
+      z-index: 5;
+    }
+
+    .frame-fit-controls.open {
+      display: flex;
+    }
+
+    .frame-fit-controls .fit-row {
+      display: flex;
+      gap: 6px;
+      justify-content: center;
+    }
+
+    .frame-fit-controls button {
+      width: 38px;
+      height: 38px;
+      border-radius: 8px;
+      background: rgba(255, 255, 255, 0.14);
+      color: #fff;
+      font-size: 16px;
+      line-height: 1;
+      border: none;
+      cursor: pointer;
+    }
+
+    .frame-fit-controls button:hover {
+      background: rgba(255, 255, 255, 0.24);
+    }
+
+    .frame-fit-controls .fit-reset {
+      width: auto;
+      height: 32px;
+      font-size: 12px;
+      padding: 0 10px;
+    }
+
     .player-footer {
       padding: 12px 20px;
       background: #141414;
@@ -1166,10 +1219,25 @@
         <h3 class="modal-title" id="playerModalTitle">Đang phát...</h3>
         <button id="playerModalClose" class="modal-close" type="button" aria-label="Đóng trình phát">✕</button>
       </div>
-      <div id="playerStage" class="player-stage"></div>
+      <div id="playerStage" class="player-stage">
+        <div id="frameFitControls" class="frame-fit-controls">
+          <div class="fit-row">
+            <button type="button" data-fit="zoom-out" aria-label="Thu nhỏ khung">－</button>
+            <button type="button" data-fit="zoom-in" aria-label="Phóng to khung">＋</button>
+          </div>
+          <div class="fit-row">
+            <button type="button" data-fit="left" aria-label="Dịch trái">←</button>
+            <button type="button" data-fit="up" aria-label="Dịch lên">↑</button>
+            <button type="button" data-fit="down" aria-label="Dịch xuống">↓</button>
+            <button type="button" data-fit="right" aria-label="Dịch phải">→</button>
+          </div>
+          <button type="button" data-fit="reset" class="fit-reset">Đặt lại khung</button>
+        </div>
+      </div>
       <div class="player-footer">
         <span id="playerHint" class="form-hint" style="font-size:13px;">Bấm <strong>Back</strong> hoặc nút ✕ để quay lại danh sách phim.</span>
         <div style="display:flex; gap:10px; flex-wrap:wrap;">
+          <button id="playerFitToggleBtn" class="btn btn-ghost" type="button" style="display:none;">⚙ Chỉnh khung</button>
           <button id="playerSaveTimeBtn" class="btn btn-ghost" type="button">⏱ Lưu mốc</button>
           <button id="playerFullscreenBtn" class="btn btn-secondary" type="button">⛶ Toàn màn hình</button>
           <button id="playerPlusBtn" class="btn btn-primary" type="button">＋1 tập</button>
@@ -1612,6 +1680,7 @@
         id: String(m.id || "movie-" + idx + "-" + Date.now()),
         title: String(m.title || "Chưa đặt tên"),
         url: sanitizeUrl(m.url || ""),
+        frameFit: normalizeFrameFit(m.frameFit),
         sources: normalizeSources(m.sources),
         poster: sanitizeUrl(m.poster || ""),
         episode: Math.max(0, parseInt(m.episode, 10) || 0),
@@ -1874,7 +1943,17 @@
         iframe.src = playUrl;
         iframe.allowFullscreen = true;
         stage.appendChild(iframe);
-        document.getElementById("playerHint").textContent = "Nếu màn hình trắng/từ chối kết nối, bấm 'Mở link gốc'.";
+        applyFrameFit(movie);
+        document.getElementById("playerHint").textContent = "Nếu màn hình trắng/từ chối kết nối, bấm 'Mở link gốc'. Dùng nút 'Chỉnh khung' nếu video gốc bị lệch/nhỏ.";
+      }
+
+      const fitToggleBtn = document.getElementById("playerFitToggleBtn");
+      const fitControls = document.getElementById("frameFitControls");
+      if (type === "iframe") {
+        fitToggleBtn.style.display = "";
+      } else {
+        fitToggleBtn.style.display = "none";
+        fitControls.classList.remove("open");
       }
 
       modal.classList.add("open");
@@ -1892,7 +1971,9 @@
         activeHls = null;
       }
       const stage = document.getElementById("playerStage");
-      stage.innerHTML = "";
+      Array.from(stage.children).forEach((child) => {
+        if (child.id !== "frameFitControls") child.remove();
+      });
     }
 
     function closePlayerModal() {
@@ -1917,6 +1998,15 @@
       return "";
     }
 
+    // scale: 1 = không zoom (mặc định, không đổi gì so với trước).
+    // panX/panY: độ dịch khung tính bằng px, dương = phải/xuống.
+    function normalizeFrameFit(f) {
+      const scale = Math.min(4, Math.max(1, Number(f && f.scale) || 1));
+      const panX = Math.max(-500, Math.min(500, Number(f && f.panX) || 0));
+      const panY = Math.max(-500, Math.min(500, Number(f && f.panY) || 0));
+      return { scale, panX, panY };
+    }
+
     function normalizeSources(list) {
       if (!Array.isArray(list)) return [];
       return list
@@ -1925,29 +2015,56 @@
           const toRaw = parseInt(s && s.to, 10) || 0;
           const to = toRaw >= from ? toRaw : 0; // 0 = không giới hạn (đến hết)
           const url = sanitizeUrl((s && s.url) || "");
-          return { from, to, url };
+          return { from, to, url, frameFit: normalizeFrameFit(s && s.frameFit) };
         })
         .filter((s) => Boolean(s.url))
         .sort((a, b) => a.from - b.from);
     }
 
-    // Trả về link đúng cho 1 tập cụ thể: ưu tiên nguồn khớp khoảng tập trong
-    // movie.sources, nếu không khớp nguồn nào thì dùng movie.url làm mặc định.
-    function resolveEpisodeUrl(movie, episodeNum) {
-      if (!movie) return "";
+    // Trả về chính đối tượng "nguồn" đang áp dụng cho 1 tập cụ thể: có thể là
+    // 1 phần tử trong movie.sources (nếu khớp khoảng tập), hoặc chính movie
+    // (dùng movie.url/movie.frameFit làm mặc định). Trả về tham chiếu thật để
+    // có thể đọc/ghi frameFit trực tiếp lên đúng nguồn đang dùng.
+    function getActiveSourceRef(movie, episodeNum) {
+      if (!movie) return null;
       const ep = Math.max(1, parseInt(episodeNum, 10) || 1);
       const sources = Array.isArray(movie.sources) ? movie.sources : [];
       for (let i = 0; i < sources.length; i++) {
         const s = sources[i];
         const to = s.to > 0 ? s.to : Infinity;
-        if (ep >= s.from && ep <= to && s.url) return s.url;
+        if (ep >= s.from && ep <= to && s.url) return s;
       }
-      return movie.url || "";
+      return movie;
+    }
+
+    // Trả về link đúng cho 1 tập cụ thể: ưu tiên nguồn khớp khoảng tập trong
+    // movie.sources, nếu không khớp nguồn nào thì dùng movie.url làm mặc định.
+    function resolveEpisodeUrl(movie, episodeNum) {
+      const ref = getActiveSourceRef(movie, episodeNum);
+      return (ref && ref.url) || "";
     }
 
     // Link sẽ dùng "ngay bây giờ" cho 1 phim, dựa trên tập đang xem hiện tại
     function currentUrl(movie) {
       return resolveEpisodeUrl(movie, (movie && movie.episode) || 1);
+    }
+
+    function currentFrameFit(movie) {
+      const ref = getActiveSourceRef(movie, (movie && movie.episode) || 1);
+      return normalizeFrameFit(ref && ref.frameFit);
+    }
+
+    function setCurrentFrameFit(movie, patch) {
+      const ref = getActiveSourceRef(movie, (movie && movie.episode) || 1);
+      if (!ref) return;
+      ref.frameFit = normalizeFrameFit(Object.assign({}, normalizeFrameFit(ref.frameFit), patch));
+    }
+
+    function applyFrameFit(movie) {
+      const iframe = document.querySelector("#playerStage iframe");
+      if (!iframe) return;
+      const fit = currentFrameFit(movie);
+      iframe.style.transform = `translate(${fit.panX}px, ${fit.panY}px) scale(${fit.scale})`;
     }
 
     function escapeXml(str) {
@@ -2852,6 +2969,46 @@
 
     document.getElementById("playerPlusBtn").addEventListener("click", () => {
       if (state.playingId) changeEpisode(state.playingId, 1);
+    });
+
+    document.getElementById("playerFitToggleBtn").addEventListener("click", () => {
+      document.getElementById("frameFitControls").classList.toggle("open");
+    });
+
+    document.getElementById("frameFitControls").addEventListener("click", (e) => {
+      const btn = e.target.closest("[data-fit]");
+      if (!btn) return;
+      const movie = state.movies.find((m) => m.id === state.playingId);
+      if (!movie) return;
+      const fit = currentFrameFit(movie);
+      const zoomStep = 0.1;
+      const panStep = 24; // px mỗi lần bấm, chia theo scale để cảm giác di chuyển đều hơn khi đã zoom
+      const moveBy = Math.round(panStep / fit.scale);
+      switch (btn.dataset.fit) {
+        case "zoom-in":
+          setCurrentFrameFit(movie, { scale: fit.scale + zoomStep });
+          break;
+        case "zoom-out":
+          setCurrentFrameFit(movie, { scale: fit.scale - zoomStep });
+          break;
+        case "left":
+          setCurrentFrameFit(movie, { panX: fit.panX - moveBy });
+          break;
+        case "right":
+          setCurrentFrameFit(movie, { panX: fit.panX + moveBy });
+          break;
+        case "up":
+          setCurrentFrameFit(movie, { panY: fit.panY - moveBy });
+          break;
+        case "down":
+          setCurrentFrameFit(movie, { panY: fit.panY + moveBy });
+          break;
+        case "reset":
+          setCurrentFrameFit(movie, { scale: 1, panX: 0, panY: 0 });
+          break;
+      }
+      applyFrameFit(movie);
+      saveMovies();
     });
 
     // Movie modal submit
