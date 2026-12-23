@@ -2,6 +2,8 @@ package com.rapnha.shortcut;
 
 import android.app.Activity;
 import android.content.Intent;
+import android.content.pm.PackageManager;
+import android.content.pm.ResolveInfo;
 import android.graphics.Color;
 import android.net.Uri;
 import android.os.Bundle;
@@ -13,10 +15,15 @@ import android.widget.LinearLayout;
 import android.widget.TextView;
 import android.widget.Toast;
 
+import java.util.List;
+
 public class MainActivity extends Activity {
 
     private String targetUrl;
     private boolean autoOpened = false;
+
+    // Package chính thức của trình duyệt BrowseHere trên Android TV / Mi Box
+    private static final String BROWSEHERE_PACKAGE = "com.tcl.browser";
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -46,7 +53,7 @@ public class MainActivity extends Activity {
         layout.addView(urlText);
 
         Button btnOpen = new Button(this);
-        btnOpen.setText("Mở bằng trình duyệt / Cốc Cốc");
+        btnOpen.setText("Mở bằng BrowseHere");
         btnOpen.setTextSize(18);
         btnOpen.setAllCaps(false);
         btnOpen.setPadding(48, 24, 48, 24);
@@ -56,7 +63,7 @@ public class MainActivity extends Activity {
         setContentView(layout);
         btnOpen.requestFocus();
 
-        // Chờ Activity hiện rõ trên màn hình Mi Box rồi mới gọi trình duyệt
+        // Chờ Activity hiện rõ trên màn hình Mi Box rồi mới mở thẳng BrowseHere
         new Handler(Looper.getMainLooper()).postDelayed(() -> {
             if (!autoOpened && !isFinishing()) {
                 autoOpened = true;
@@ -67,10 +74,44 @@ public class MainActivity extends Activity {
 
     private void openInBrowser() {
         try {
-            Intent intent = new Intent(Intent.ACTION_VIEW, Uri.parse(targetUrl));
-            intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-            Intent chooser = Intent.createChooser(intent, "Chọn Cốc Cốc TV để mở Rạp Nhà");
-            startActivity(chooser);
+            Uri uri = Uri.parse(targetUrl);
+
+            // 1. Ưu tiên mở thẳng bằng BrowseHere (com.tcl.browser)
+            Intent browseHereIntent = new Intent(Intent.ACTION_VIEW, uri);
+            browseHereIntent.addCategory(Intent.CATEGORY_BROWSABLE);
+            browseHereIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            browseHereIntent.setPackage(BROWSEHERE_PACKAGE);
+
+            try {
+                startActivity(browseHereIntent);
+                finish();
+                return;
+            } catch (Exception ignored) {
+                // Fallback nếu không tìm thấy BrowseHere
+            }
+
+            // 2. Fallback: mở trình duyệt khác không phải Cốc Cốc
+            Intent baseIntent = new Intent(Intent.ACTION_VIEW, uri);
+            baseIntent.addCategory(Intent.CATEGORY_BROWSABLE);
+            baseIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+
+            PackageManager pm = getPackageManager();
+            List<ResolveInfo> resolved = pm.queryIntentActivities(baseIntent, PackageManager.MATCH_DEFAULT_ONLY);
+            for (ResolveInfo info : resolved) {
+                if (info.activityInfo != null && info.activityInfo.packageName != null) {
+                    String pkg = info.activityInfo.packageName;
+                    if (!pkg.toLowerCase().contains("coccoc")) {
+                        Intent fallback = new Intent(baseIntent);
+                        fallback.setPackage(pkg);
+                        startActivity(fallback);
+                        finish();
+                        return;
+                    }
+                }
+            }
+
+            startActivity(baseIntent);
+            finish();
         } catch (Exception e) {
             Toast.makeText(this, "Không mở được link: " + e.getMessage(), Toast.LENGTH_LONG).show();
         }
