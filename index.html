@@ -748,9 +748,20 @@
       background: #000;
     }
 
+    .player-stage.iframe-mode {
+      overflow: auto;
+      display: block;
+      -webkit-overflow-scrolling: touch;
+    }
+
     .player-stage iframe {
+      width: 100%;
+      height: 100%;
+      min-height: 75vh;
+      border: 0;
+      background: #000;
       transition: transform 0.12s ease-out;
-      transform-origin: center center;
+      transform-origin: top center;
     }
 
     .frame-fit-controls {
@@ -1188,6 +1199,9 @@
       <button id="btnAddMovie" class="btn btn-primary" type="button">
         <span>＋</span> Thêm phim
       </button>
+      <button id="btnQuickPin" class="btn btn-ghost" type="button" aria-label="Nhập mã PIN đồng bộ">
+        🔑 PIN
+      </button>
       <button id="btnSettings" class="btn btn-secondary" type="button" aria-label="Cài đặt và sao lưu">
         ⚙ Cài đặt
       </button>
@@ -1450,6 +1464,32 @@
     </div>
   </div>
 
+
+  <!-- PIN INPUT MODAL (D-pad / Mi Box friendly, bypasses popup blockers) -->
+  <div id="pinModal" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="pinModalTitle">
+    <div class="modal" style="max-width: 420px;">
+      <div class="modal-header">
+        <h3 class="modal-title" id="pinModalTitle">Nhập mã PIN đồng bộ</h3>
+        <button id="pinModalClose" class="modal-close" type="button" aria-label="Đóng">✕</button>
+      </div>
+      <form id="pinForm" novalidate>
+        <div class="modal-body">
+          <p id="pinModalDesc" class="form-hint" style="font-size:14px;">
+            Nhập mã PIN (<code>APP_PASS</code>) đã cấu hình trên Cloudflare Worker. Chỉ cần nhập 1 lần trên mỗi máy.
+          </p>
+          <div class="form-group">
+            <label class="form-label" for="pinInput">Mã PIN</label>
+            <input id="pinInput" class="form-input" type="password" autocomplete="current-password" placeholder="Nhập mã PIN..." />
+          </div>
+        </div>
+        <div class="modal-footer">
+          <button id="btnCancelPin" class="btn btn-ghost" type="button">Huỷ</button>
+          <button id="btnSavePin" class="btn btn-primary" type="submit">Lưu & Đồng bộ</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
   <!-- TOAST -->
   <div id="toastWrap" class="toast-wrap" aria-live="assertive"></div>
 
@@ -1577,21 +1617,39 @@
       return safeGetStorage(APP_PASS_KEY) || "";
     }
 
+    let pinResolver = null;
+    function openPinModal(forceAsk) {
+      const modal = document.getElementById("pinModal");
+      const desc = document.getElementById("pinModalDesc");
+      const input = document.getElementById("pinInput");
+      if (!modal || !input) return Promise.resolve(getAppPass());
+
+      lastFocusedBeforeModal = document.activeElement;
+      desc.textContent = forceAsk
+        ? "Mã PIN đồng bộ chưa đúng. Vui lòng nhập lại mã PIN Rạp Nhà:"
+        : "Nhập mã PIN đồng bộ Rạp Nhà (chỉ cần nhập 1 lần trên máy này):";
+      input.value = getAppPass() || "";
+      modal.classList.add("open");
+      window.setTimeout(() => setTvFocus(input), 50);
+
+      return new Promise((resolve) => {
+        pinResolver = resolve;
+      });
+    }
+
+    function closePinModal(value) {
+      const modal = document.getElementById("pinModal");
+      if (modal) modal.classList.remove("open");
+      const resolver = pinResolver;
+      pinResolver = null;
+      restoreFocusAfterModal();
+      if (resolver) resolver(value || "");
+    }
+
     function promptAppPass(forceAsk) {
-      let pass = getAppPass();
-      if (!pass || forceAsk) {
-        const input = window.prompt(
-          forceAsk
-            ? "Mật khẩu đồng bộ chưa đúng. Vui lòng nhập lại mã PIN Rạp Nhà:"
-            : "Nhập mã PIN đồng bộ Rạp Nhà (chỉ cần nhập 1 lần trên máy này):",
-          pass
-        );
-        if (input !== null && input.trim() !== "") {
-          pass = input.trim();
-          safeSetStorage(APP_PASS_KEY, pass);
-        }
-      }
-      return pass;
+      const current = getAppPass();
+      if (current && !forceAsk) return Promise.resolve(current);
+      return openPinModal(forceAsk);
     }
 
     function cloudReady() {
@@ -1643,7 +1701,7 @@
 
     async function pushToCloud(useKeepAlive) {
       if (!cloudReady()) return;
-      const pass = getAppPass() || promptAppPass(false);
+      const pass = getAppPass() || await promptAppPass(false);
       if (!pass) {
         setSyncStatus("Cần mã PIN", "Bấm 'Đồng bộ ngay' trong Cài đặt để nhập mã PIN.", "error");
         return;
@@ -1687,7 +1745,7 @@
         setSyncStatus("Chưa bật", "Chưa dán URL Cloudflare Worker vào CLOUD_SYNC.url.", "");
         return;
       }
-      const pass = getAppPass() || promptAppPass(false);
+      const pass = getAppPass() || await promptAppPass(false);
       if (!pass) {
         setSyncStatus("Cần mã PIN", "Bấm 'Đồng bộ ngay' trong Cài đặt để nhập mã PIN.", "");
         return;
@@ -1698,7 +1756,7 @@
           headers: { "X-App-Pass": pass }
         });
         if (res.status === 401) {
-          if (!isStartup) promptAppPass(true);
+          if (!isStartup) await promptAppPass(true);
           setSyncStatus("Sai mã PIN", "Mật khẩu đồng bộ không đúng.", "error");
           return;
         }
@@ -2079,16 +2137,18 @@
         video.play().catch(() => {});
         document.getElementById("playerHint").textContent = "Đang phát video trực tiếp • Tự lưu & tiếp tục vị trí đang xem.";
       } else if (type === "iframe") {
+        stage.classList.add("iframe-mode");
         const iframe = document.createElement("iframe");
         iframe.src = playUrl;
         iframe.allowFullscreen = true;
+        iframe.setAttribute("allow", "autoplay; fullscreen; encrypted-media; picture-in-picture");
         stage.appendChild(iframe);
         applyFrameFit(movie);
         const savedSec = getSavedPlaybackTime(movie.id, movie.episode);
         const savedHint = savedSec > 5
-          ? ` • 📍 Mốc xem lần trước: ${formatTime(savedSec)} (web gốc không cho tự tua tới, bạn tự tua trong khung xem).`
+          ? ` • 📍 Mốc xem lần trước: ${formatTime(savedSec)}.`
           : "";
-        document.getElementById("playerHint").textContent = `Nếu màn hình trắng/từ chối kết nối, bấm 'Mở link gốc'. Dùng nút 'Chỉnh khung' nếu video gốc bị lệch/nhỏ.${savedHint}`;
+        document.getElementById("playerHint").textContent = `Web nhúng có thể chặn toàn màn hình/chọn tập. Nên bấm 'Mở link gốc' để dùng toàn màn hình của Cốc Cốc/Mi Box.${savedHint}`;
       }
 
       const fitToggleBtn = document.getElementById("playerFitToggleBtn");
@@ -2127,6 +2187,7 @@
         activeYtPlayer = null;
       }
       const stage = document.getElementById("playerStage");
+      stage.classList.remove("iframe-mode");
       Array.from(stage.children).forEach((child) => {
         if (child.id !== "frameFitControls") child.remove();
       });
@@ -3041,6 +3102,7 @@
           closeMovieModal();
           closeDeleteModal();
           closeSettingsModal();
+          closePinModal("");
           return;
         }
       }
@@ -3308,12 +3370,33 @@
     document.getElementById("settingsModalClose").addEventListener("click", closeSettingsModal);
     document.getElementById("btnCloseSettings").addEventListener("click", closeSettingsModal);
 
-    document.getElementById("btnChangePin").addEventListener("click", () => {
-      const updated = promptAppPass(true);
+    document.getElementById("btnChangePin").addEventListener("click", async () => {
+      const updated = await openPinModal(true);
       if (updated) {
         showToast("Đã cập nhật mã PIN đồng bộ.");
         pullFromCloud(false);
       }
+    });
+
+
+    document.getElementById("btnQuickPin").addEventListener("click", async () => {
+      const updated = await openPinModal(true);
+      if (updated) {
+        showToast("Đã cập nhật mã PIN đồng bộ.");
+        pullFromCloud(false);
+      }
+    });
+    document.getElementById("pinModalClose").addEventListener("click", () => closePinModal(""));
+    document.getElementById("btnCancelPin").addEventListener("click", () => closePinModal(""));
+    document.getElementById("pinForm").addEventListener("submit", (e) => {
+      e.preventDefault();
+      const val = (document.getElementById("pinInput").value || "").trim();
+      if (!val) {
+        showToast("Vui lòng nhập mã PIN.", true);
+        return;
+      }
+      safeSetStorage(APP_PASS_KEY, val);
+      closePinModal(val);
     });
 
     document.getElementById("btnSyncNow").addEventListener("click", () => {
