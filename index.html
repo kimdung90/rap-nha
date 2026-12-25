@@ -1607,12 +1607,13 @@
             <span id="syncHelpText">Đang kiểm tra kết nối cloud…</span>
           </div>
           <div class="settings-actions">
-            <button id="btnChangePin" class="btn btn-ghost" type="button">Đổi mã PIN</button>
+            <button id="btnOpenPinChange" class="btn btn-primary" type="button">Đổi mã PIN qua email</button>
+            <button id="btnChangePin" class="btn btn-ghost" type="button">Nhập lại mã PIN thiết bị này</button>
             <button id="btnSyncNow" class="btn btn-secondary" type="button">Đồng bộ ngay</button>
           </div>
           <p class="form-hint" style="margin-top: 8px;">
-            Lưu ý: nút này chỉ sửa lại mã PIN mà <strong>thiết bị này</strong> đang nhớ (dùng khi gõ sai hoặc mã thật đã đổi).
-            Muốn đổi mã PIN thật dùng chung cho mọi thiết bị, cần đổi trong cấu hình Cloudflare Worker, sau đó nhập lại mã mới ở từng thiết bị.
+            "Đổi mã PIN qua email" đổi mã PIN thật, dùng chung cho mọi thiết bị (có gửi mã xác nhận qua email).
+            "Nhập lại mã PIN thiết bị này" chỉ sửa mã mà <strong>thiết bị này</strong> đang nhớ — dùng ở các thiết bị còn lại sau khi đã đổi PIN thật.
           </p>
         </div>
 
@@ -1689,6 +1690,60 @@
         <div class="modal-footer">
           <button id="btnCancelPin" class="btn btn-ghost" type="button">Huỷ</button>
           <button id="btnSavePin" class="btn btn-primary" type="submit">Lưu &amp; Đồng bộ</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- ĐỔI MÃ PIN THẬT QUA EMAIL (2 bước: nhập PIN mới → nhập mã xác nhận) -->
+  <div id="pinChangeModal" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="pinChangeModalTitle">
+    <div class="modal" style="max-width: 420px;">
+      <div class="modal-header">
+        <h3 class="modal-title" id="pinChangeModalTitle">Đổi mã PIN qua email</h3>
+        <button id="pinChangeModalClose" class="modal-close" type="button" aria-label="Đóng">✕</button>
+      </div>
+
+      <!-- Bước 1: nhập PIN mới muốn đổi sang -->
+      <form id="pinChangeStep1Form" novalidate>
+        <div class="modal-body">
+          <p class="form-hint" style="font-size:14px;">
+            Nhập mã PIN mới. Hệ thống sẽ gửi 1 mã xác nhận 6 số tới email đã cấu hình trên Worker — nhập đúng mã đó ở bước sau thì PIN mới mới thật sự có hiệu lực.
+          </p>
+          <div class="form-group">
+            <label class="form-label" for="pinChangeNewInput">Mã PIN mới</label>
+            <input id="pinChangeNewInput" class="form-input" type="password" autocomplete="new-password" placeholder="Nhập mã PIN mới..." />
+          </div>
+          <p id="pinChangeStep1Error" class="lock-gate-error" style="display:none;"></p>
+        </div>
+        <div class="modal-footer">
+          <button id="btnCancelPinChange1" class="btn btn-ghost" type="button">Huỷ</button>
+          <button id="btnSendPinChangeCode" class="btn btn-primary" type="submit">Gửi mã xác nhận</button>
+        </div>
+      </form>
+
+      <!-- Bước 2: nhập mã xác nhận nhận được qua email -->
+      <form id="pinChangeStep2Form" novalidate style="display:none;">
+        <div class="modal-body">
+          <p class="form-hint" style="font-size:14px;">
+            Kiểm tra email và nhập mã xác nhận 6 số (có hiệu lực trong 10 phút).
+          </p>
+          <div class="form-group">
+            <label class="form-label" for="pinChangeCodeInput">Mã xác nhận</label>
+            <input
+              id="pinChangeCodeInput"
+              class="form-input"
+              type="text"
+              inputmode="numeric"
+              autocomplete="one-time-code"
+              placeholder="Nhập mã 6 số..."
+              style="text-align:center; font-size:20px; letter-spacing:4px;"
+            />
+          </div>
+          <p id="pinChangeStep2Error" class="lock-gate-error" style="display:none;"></p>
+        </div>
+        <div class="modal-footer">
+          <button id="btnCancelPinChange2" class="btn btn-ghost" type="button">Huỷ</button>
+          <button id="btnConfirmPinChange" class="btn btn-primary" type="submit">Xác nhận đổi PIN</button>
         </div>
       </form>
     </div>
@@ -1861,6 +1916,45 @@
       const current = getAppPass();
       if (current && !forceAsk) return Promise.resolve(current);
       return openPinModal(forceAsk);
+    }
+
+    // Đổi PIN "thật" qua email — 2 bước, gọi 2 endpoint mới trên Worker
+    // (/pin/request rồi /pin/confirm). PIN mới chỉ thật sự có hiệu lực sau
+    // khi xác nhận đúng mã gửi qua email.
+    let pinChangeNewValue = "";
+
+    function resetPinChangeModal() {
+      document.getElementById("pinChangeStep1Form").style.display = "";
+      document.getElementById("pinChangeStep2Form").style.display = "none";
+      document.getElementById("pinChangeNewInput").value = "";
+      document.getElementById("pinChangeCodeInput").value = "";
+      document.getElementById("pinChangeStep1Error").style.display = "none";
+      document.getElementById("pinChangeStep2Error").style.display = "none";
+      pinChangeNewValue = "";
+    }
+
+    function openPinChangeModal() {
+      if (!cloudReady()) {
+        showToast("Chưa bật đồng bộ Cloud trong CLOUD_SYNC.url.", true);
+        return;
+      }
+      if (!getAppPass()) {
+        showToast("Thiết bị này chưa có mã PIN hiện tại — bấm 'Nhập lại mã PIN thiết bị này' trước.", true);
+        return;
+      }
+      lastFocusedBeforeModal = document.activeElement;
+      resetPinChangeModal();
+      document.getElementById("pinChangeModal").classList.add("open");
+      window.setTimeout(() => setTvFocus(document.getElementById("pinChangeNewInput")), 50);
+    }
+
+    function closePinChangeModal() {
+      document.getElementById("pinChangeModal").classList.remove("open");
+      restoreFocusAfterModal();
+    }
+
+    function pinChangeEndpoint(path) {
+      return CLOUD_SYNC.url.replace(/\/+$/, "") + path;
     }
 
     function cloudReady() {
@@ -3412,6 +3506,7 @@
           closeSettingsModal();
           closePinModal("");
           closeLogoutConfirmModal();
+          closePinChangeModal();
           return;
         }
       }
@@ -3708,6 +3803,93 @@
       closePinModal(val);
     });
 
+    document.getElementById("btnOpenPinChange").addEventListener("click", openPinChangeModal);
+    document.getElementById("pinChangeModalClose").addEventListener("click", closePinChangeModal);
+    document.getElementById("btnCancelPinChange1").addEventListener("click", closePinChangeModal);
+    document.getElementById("btnCancelPinChange2").addEventListener("click", closePinChangeModal);
+
+    document.getElementById("pinChangeStep1Form").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const errEl = document.getElementById("pinChangeStep1Error");
+      errEl.style.display = "none";
+      const newPin = (document.getElementById("pinChangeNewInput").value || "").trim();
+      if (!newPin || newPin.length < 4) {
+        errEl.textContent = "Mã PIN mới cần ít nhất 4 ký tự.";
+        errEl.style.display = "block";
+        return;
+      }
+      const currentPin = getAppPass();
+      if (!currentPin) {
+        errEl.textContent = "Thiết bị này chưa có mã PIN hiện tại.";
+        errEl.style.display = "block";
+        return;
+      }
+      const btn = document.getElementById("btnSendPinChangeCode");
+      btn.disabled = true;
+      btn.textContent = "Đang gửi…";
+      try {
+        const res = await fetch(pinChangeEndpoint("/pin/request"), {
+          method: "POST",
+          headers: { "Content-Type": "application/json", "X-App-Pass": currentPin },
+          body: JSON.stringify({ newPin })
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) {
+          errEl.textContent = data.error || ("Có lỗi xảy ra (mã " + res.status + ").");
+          errEl.style.display = "block";
+          return;
+        }
+        pinChangeNewValue = newPin;
+        document.getElementById("pinChangeStep1Form").style.display = "none";
+        document.getElementById("pinChangeStep2Form").style.display = "";
+        window.setTimeout(() => setTvFocus(document.getElementById("pinChangeCodeInput")), 50);
+      } catch (err) {
+        errEl.textContent = "Không kết nối được tới máy chủ đồng bộ. Kiểm tra mạng rồi thử lại.";
+        errEl.style.display = "block";
+      } finally {
+        btn.disabled = false;
+        btn.textContent = "Gửi mã xác nhận";
+      }
+    });
+
+    document.getElementById("pinChangeStep2Form").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const errEl = document.getElementById("pinChangeStep2Error");
+      errEl.style.display = "none";
+      const code = (document.getElementById("pinChangeCodeInput").value || "").trim();
+      if (!code) {
+        errEl.textContent = "Vui lòng nhập mã xác nhận.";
+        errEl.style.display = "block";
+        return;
+      }
+      const currentPin = getAppPass();
+      const btn = document.getElementById("btnConfirmPinChange");
+      btn.disabled = true;
+      btn.textContent = "Đang xác nhận…";
+      try {
+        const res = await fetch(pinChangeEndpoint("/pin/confirm"), {
+          method: "POST",
+          headers: { "Content-Type": "application/json", "X-App-Pass": currentPin },
+          body: JSON.stringify({ code })
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) {
+          errEl.textContent = data.error || ("Có lỗi xảy ra (mã " + res.status + ").");
+          errEl.style.display = "block";
+          return;
+        }
+        safeSetStorage(APP_PASS_KEY, pinChangeNewValue);
+        closePinChangeModal();
+        showToast("Đã đổi mã PIN thành công! Nhớ cập nhật mã mới trên các thiết bị khác.");
+      } catch (err) {
+        errEl.textContent = "Không kết nối được tới máy chủ đồng bộ. Kiểm tra mạng rồi thử lại.";
+        errEl.style.display = "block";
+      } finally {
+        btn.disabled = false;
+        btn.textContent = "Xác nhận đổi PIN";
+      }
+    });
+
     document.getElementById("btnSyncNow").addEventListener("click", () => {
       pullFromCloud(false);
     });
@@ -3781,6 +3963,7 @@
           closeSettingsModal();
           closePinModal("");
           closeLogoutConfirmModal();
+          closePinChangeModal();
         }
       });
     });
