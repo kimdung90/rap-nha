@@ -772,6 +772,62 @@
       display: flex;
     }
 
+    /* Khoá thiết bị sau khi "Đăng xuất" — che kín toàn bộ app (z-index cao
+       hơn mọi modal khác), không cho lọt focus/D-pad ra phần nội dung phía
+       sau khi đang khoá. */
+    .lock-gate {
+      display: none;
+      position: fixed;
+      inset: 0;
+      z-index: 9999;
+      background: #0a0a0a;
+      align-items: center;
+      justify-content: center;
+      padding: 24px;
+    }
+
+    .lock-gate.open {
+      display: flex;
+    }
+
+    body.locked-mode > *:not(#lockGate) {
+      display: none !important;
+    }
+
+    .lock-gate-inner {
+      width: 100%;
+      max-width: 380px;
+      text-align: center;
+    }
+
+    .lock-gate-brand {
+      font-size: 30px;
+      font-weight: 900;
+      color: var(--accent);
+      letter-spacing: 1px;
+      margin-bottom: 22px;
+    }
+
+    .lock-gate-title {
+      font-size: 20px;
+      font-weight: 800;
+      color: #fff;
+      margin-bottom: 10px;
+    }
+
+    .lock-gate-desc {
+      font-size: 13.5px;
+      line-height: 1.5;
+      color: var(--text-muted);
+      margin-bottom: 22px;
+    }
+
+    .lock-gate-error {
+      color: #ff8e94;
+      font-size: 13px;
+      margin: 12px 0 0;
+    }
+
     .modal {
       width: 100%;
       max-width: 600px;
@@ -1264,6 +1320,35 @@
 </head>
 <body>
 
+  <!-- KHOÁ THIẾT BỊ (hiện khi đã bấm "Đăng xuất khỏi thiết bị này"). Không
+       phải modal-backdrop thường — che kín toàn bộ app, không có nút đóng,
+       không tắt bằng Escape/click ra ngoài, chỉ qua khỏi khi nhập đúng PIN. -->
+  <div id="lockGate" class="lock-gate">
+    <div class="lock-gate-inner">
+      <div class="lock-gate-brand">RẠP NHÀ</div>
+      <h2 class="lock-gate-title">Thiết bị này đã đăng xuất</h2>
+      <p class="lock-gate-desc">
+        Dữ liệu phim đã lưu trên thiết bị này đã được xoá. Nhập mã PIN đồng bộ
+        để đăng nhập lại và tải danh sách phim từ cloud.
+      </p>
+      <form id="lockGateForm" novalidate>
+        <input
+          id="lockPinInput"
+          class="form-input"
+          type="password"
+          inputmode="numeric"
+          autocomplete="current-password"
+          placeholder="Nhập mã PIN..."
+          style="text-align:center; font-size:20px; letter-spacing:2px;"
+        />
+        <p id="lockGateError" class="lock-gate-error" style="display:none;"></p>
+        <button id="lockGateSubmit" class="btn btn-primary" type="submit" style="width:100%; margin-top:14px;">
+          Đăng nhập
+        </button>
+      </form>
+    </div>
+  </div>
+
   <!-- TOP NAVIGATION -->
   <header class="topbar">
     <div class="brand">
@@ -1525,6 +1610,18 @@
             <button id="btnChangePin" class="btn btn-ghost" type="button">Đổi mã PIN</button>
             <button id="btnSyncNow" class="btn btn-secondary" type="button">Đồng bộ ngay</button>
           </div>
+          <p class="form-hint" style="margin-top: 8px;">
+            Lưu ý: nút này chỉ sửa lại mã PIN mà <strong>thiết bị này</strong> đang nhớ (dùng khi gõ sai hoặc mã thật đã đổi).
+            Muốn đổi mã PIN thật dùng chung cho mọi thiết bị, cần đổi trong cấu hình Cloudflare Worker, sau đó nhập lại mã mới ở từng thiết bị.
+          </p>
+        </div>
+
+        <div class="settings-box">
+          <div class="settings-box-text">
+            <strong>Thiết bị này</strong>
+            <span>Dùng khi xem nhờ ở TV khách sạn/thiết bị lạ. Đăng xuất sẽ xoá danh sách phim, mốc xem và mã PIN đã lưu trên MÁY NÀY — lần sau mở lại phải nhập mã PIN để đăng nhập.</span>
+          </div>
+          <button id="btnLogoutDevice" class="btn btn-danger" type="button">Đăng xuất khỏi thiết bị này</button>
         </div>
 
         <div class="settings-box">
@@ -1547,6 +1644,26 @@
       </div>
       <div class="modal-footer">
         <button id="btnCloseSettings" class="btn btn-secondary" type="button">Đóng</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- XÁC NHẬN ĐĂNG XUẤT KHỎI THIẾT BỊ NÀY -->
+  <div id="logoutConfirmModal" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="logoutConfirmTitle">
+    <div class="modal" style="max-width: 440px;">
+      <div class="modal-header">
+        <h3 class="modal-title" id="logoutConfirmTitle">Đăng xuất khỏi thiết bị này?</h3>
+        <button id="logoutConfirmClose" class="modal-close" type="button" aria-label="Đóng">✕</button>
+      </div>
+      <div class="modal-body">
+        <p style="color: #e5e5e5; font-size: 15px;">
+          Toàn bộ danh sách phim, mốc xem và mã PIN đã lưu trên <strong>MÁY NÀY</strong> sẽ bị xoá.
+          Lần sau mở lại Rạp Nhà trên thiết bị này sẽ cần nhập mã PIN để đăng nhập và tải lại dữ liệu từ cloud.
+        </p>
+      </div>
+      <div class="modal-footer">
+        <button id="btnCancelLogout" class="btn btn-ghost" type="button">Huỷ</button>
+        <button id="btnConfirmLogout" class="btn btn-danger" type="button">Đăng xuất</button>
       </div>
     </div>
   </div>
@@ -1651,6 +1768,10 @@
     const PREFS_KEY = "rap_nha_prefs_v1";
     const DELETED_KEY = "rap_nha_deleted_ids_v1";
     const PROGRESS_KEY = "rap_nha_playback_time_v1";
+    // Cờ "đã đăng xuất khỏi thiết bị này" — khi bật, app hiện màn khoá yêu
+    // cầu nhập mã PIN thay vì vào thẳng danh sách phim (dùng khi xem nhờ ở
+    // TV khách sạn, xong việc thì đăng xuất để máy đó không còn lưu gì).
+    const LOCKED_KEY = "rap_nha_locked_v1";
 
     let state = {
       movies: [],
@@ -1744,6 +1865,40 @@
 
     function cloudReady() {
       return Boolean(CLOUD_SYNC.enabled && CLOUD_SYNC.url && !CLOUD_SYNC.url.includes("TEN-CUA-BAN"));
+    }
+
+    function isLocked() {
+      return safeGetStorage(LOCKED_KEY) === "1";
+    }
+
+    // Thử đăng nhập lại bằng 1 mã PIN: gọi thẳng Cloudflare Worker (không
+    // dùng promptAppPass/modal PIN thường) để biết PIN đúng hay sai, và lấy
+    // luôn dữ liệu mới nhất nếu đúng. Không đụng tới localStorage ở đây —
+    // việc lưu PIN/dữ liệu do nơi gọi hàm này quyết định sau khi có kết quả.
+    async function attemptUnlock(pin) {
+      if (!cloudReady()) return { ok: false, reason: "no-cloud" };
+      try {
+        const res = await fetch(CLOUD_SYNC.url, {
+          headers: { "X-App-Pass": pin }
+        });
+        if (res.status === 401) return { ok: false, reason: "wrong-pin" };
+        if (!res.ok) return { ok: false, reason: "network" };
+        const cloud = await res.json();
+        return { ok: true, cloud };
+      } catch (e) {
+        return { ok: false, reason: "network" };
+      }
+    }
+
+    // Đăng xuất khỏi THIẾT BỊ NÀY: xoá sạch danh sách phim, mốc xem và mã
+    // PIN đã nhớ trên trình duyệt này, rồi bật màn khoá yêu cầu nhập lại PIN
+    // ở lần mở sau. Dùng khi xem nhờ ở TV khách sạn, chuẩn bị rời đi.
+    function performLogout() {
+      [STORAGE_KEY, PREFS_KEY, DELETED_KEY, PROGRESS_KEY, SYNC_META_KEY, APP_PASS_KEY].forEach((key) => {
+        try { window.localStorage.removeItem(key); } catch (e) {}
+      });
+      safeSetStorage(LOCKED_KEY, "1");
+      window.location.reload();
     }
 
     function getSyncMeta() {
@@ -3121,6 +3276,17 @@
       restoreFocusAfterModal();
     }
 
+    function openLogoutConfirmModal() {
+      lastFocusedBeforeModal = document.activeElement;
+      document.getElementById("logoutConfirmModal").classList.add("open");
+      window.setTimeout(() => setTvFocus(document.getElementById("btnCancelLogout")), 50);
+    }
+
+    function closeLogoutConfirmModal() {
+      document.getElementById("logoutConfirmModal").classList.remove("open");
+      restoreFocusAfterModal();
+    }
+
     function restoreFocusAfterModal() {
       if (lastFocusedBeforeModal && document.body.contains(lastFocusedBeforeModal)) {
         setTvFocus(lastFocusedBeforeModal);
@@ -3245,6 +3411,7 @@
           closeDeleteModal();
           closeSettingsModal();
           closePinModal("");
+          closeLogoutConfirmModal();
           return;
         }
       }
@@ -3545,6 +3712,13 @@
       pullFromCloud(false);
     });
 
+    document.getElementById("btnLogoutDevice").addEventListener("click", () => {
+      openLogoutConfirmModal();
+    });
+    document.getElementById("logoutConfirmClose").addEventListener("click", closeLogoutConfirmModal);
+    document.getElementById("btnCancelLogout").addEventListener("click", closeLogoutConfirmModal);
+    document.getElementById("btnConfirmLogout").addEventListener("click", performLogout);
+
     document.getElementById("btnToggleOpenMode").addEventListener("click", () => {
       state.openInNewTab = !state.openInNewTab;
       savePrefs();
@@ -3606,6 +3780,7 @@
           closeDeleteModal();
           closeSettingsModal();
           closePinModal("");
+          closeLogoutConfirmModal();
         }
       });
     });
@@ -3615,11 +3790,65 @@
       document.body.classList.add("tv-mode");
     }
 
-    // Khởi chạy
-    loadState();
-    renderAll();
-    window.setTimeout(focusFirstMovie, 120);
-    pullFromCloud(true);
+    document.getElementById("lockGateForm").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const pin = (document.getElementById("lockPinInput").value || "").trim();
+      const errorEl = document.getElementById("lockGateError");
+      const submitBtn = document.getElementById("lockGateSubmit");
+      errorEl.style.display = "none";
+      if (!pin) {
+        errorEl.textContent = "Vui lòng nhập mã PIN.";
+        errorEl.style.display = "block";
+        return;
+      }
+      submitBtn.disabled = true;
+      submitBtn.textContent = "Đang kiểm tra…";
+      const result = await attemptUnlock(pin);
+      submitBtn.disabled = false;
+      submitBtn.textContent = "Đăng nhập";
+      if (!result.ok) {
+        errorEl.textContent =
+          result.reason === "wrong-pin"
+            ? "Mã PIN không đúng. Vui lòng thử lại."
+            : "Không kết nối được tới máy chủ đồng bộ. Kiểm tra mạng rồi thử lại.";
+        errorEl.style.display = "block";
+        return;
+      }
+      // PIN đúng: lưu lại trên máy này, nạp dữ liệu mới nhất từ cloud (nếu
+      // có) rồi tải lại trang để chạy luồng khởi động bình thường.
+      safeSetStorage(APP_PASS_KEY, pin);
+      try { window.localStorage.removeItem(LOCKED_KEY); } catch (err) {}
+      if (result.cloud && !result.cloud.empty && Array.isArray(result.cloud.movies)) {
+        const movies = result.cloud.movies.map((m, idx) => normalizeMovie(m, idx));
+        safeSetStorage(STORAGE_KEY, JSON.stringify(movies));
+        const deletedIds = Array.isArray(result.cloud.deletedIds) ? result.cloud.deletedIds.map(String) : [];
+        safeSetStorage(DELETED_KEY, JSON.stringify(deletedIds));
+        safeSetStorage(PREFS_KEY, JSON.stringify({ openInNewTab: Boolean(result.cloud.prefs && result.cloud.prefs.openInNewTab) }));
+        if (result.cloud.progress && typeof result.cloud.progress === "object") {
+          safeSetStorage(PROGRESS_KEY, JSON.stringify(result.cloud.progress));
+        }
+        safeSetStorage(SYNC_META_KEY, JSON.stringify({ knownCloudVersion: result.cloud.savedAt || Date.now() }));
+      }
+      window.location.reload();
+    });
+
+    // Tự động bật chế độ TV nếu mở trên Android TV / Mi Box
+    if (/android|tv|mibox|smarttv|browsehere/i.test(navigator.userAgent)) {
+      document.body.classList.add("tv-mode");
+    }
+
+    // Khởi chạy — nếu thiết bị này đã "Đăng xuất" thì hiện màn khoá yêu cầu
+    // nhập PIN thay vì vào thẳng danh sách phim.
+    if (isLocked()) {
+      document.body.classList.add("locked-mode");
+      document.getElementById("lockGate").classList.add("open");
+      window.setTimeout(() => setTvFocus(document.getElementById("lockPinInput")), 80);
+    } else {
+      loadState();
+      renderAll();
+      window.setTimeout(focusFirstMovie, 120);
+      pullFromCloud(true);
+    }
   </script>
 </body>
 </html>
